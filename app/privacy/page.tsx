@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return <LegalPage title="Privacy policy" summary="This page explains the information Attendly processes when you use the attendance calculator, dashboard, account, and timetable features.">
-    <p className="legal-updated">Effective October 10, 2026</p>
+    <p className="legal-updated">Effective December 1, 2026</p>
     <LegalSection title="Information you enter">
       <p>An account uses your email address, display name, phone number, and academic profile (department, section, study year, semester, academic year, and an optional link to the college timetable). Your Attendly workspace can contain subjects, dated attendance records and notes, your weekly timetable, attendance targets, and display preferences.</p>
       <p>The public calculator works without an account and calculates from the numbers you enter in that page. Preview mode stores its sample workspace in this browser only. Signing in stores your account workspace with Supabase.</p>
@@ -20,7 +20,7 @@ export default function PrivacyPage() {
       <p>If you request a college timetable, Attendly's server retrieves the selected public PDF from the Sri Venkateswara College of Engineering website and displays the original document as a reference. The college website may receive normal network request information when that file is fetched.</p>
     </LegalSection>
     <LegalSection title="Storage and service providers">
-      <p>Supabase provides account authentication and the database. Vercel hosts the website and its server routes. These providers process information as needed to operate their services and may retain technical logs under their own policies. Attendly does not sell attendance or academic profile data.</p>
+      <p>Supabase provides account authentication and the database. Netlify hosts the website and its server routes. These providers process information as needed to operate their services and may retain technical logs under their own policies. Attendly does not sell attendance or academic profile data.</p>
       <p>Authenticated database access is restricted to the account owner. The login session is maintained using authentication cookies. Preview data is stored in browser storage and can be removed by clearing this browser's site data.</p>
     </LegalSection>
     <LegalSection title="Advertising on the public calculator">
