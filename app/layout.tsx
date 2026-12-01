@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { AuthProvider } from "@/lib/auth-context";
+import { siteUrl } from "@/lib/site-url";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://attendance-management-beta-flax.vercel.app"),
+  metadataBase: new URL(siteUrl),
   referrer: "strict-origin-when-cross-origin",
   title: {
     default: "Attendly — Attendance, in focus",

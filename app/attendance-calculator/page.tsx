@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AttendanceCalculator } from "@/app/attendance-calculator/AttendanceCalculator";
+import { siteUrl } from "@/lib/site-url";
 
 export const metadata: Metadata = {
   title: "Attendance percentage calculator",
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function AttendanceCalculatorPage() {
-  return <AttendanceCalculator />;
+  return <AttendanceCalculator adOrigin={new URL(siteUrl).origin} />;
 }

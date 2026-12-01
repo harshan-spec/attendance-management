@@ -5,14 +5,14 @@ import { useEffect, useRef, useState } from "react";
 
 const publisher = "ca-pub-2851684575995607";
 
-export function CalculatorAd() {
+export function CalculatorAd({ origin }: { origin: string }) {
   const adRef = useRef<HTMLModElement>(null);
   const [enabled, setEnabled] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
-    setEnabled(window.location.hostname === "attendance-management-beta-flax.vercel.app");
-  }, []);
+    setEnabled(window.location.origin === origin);
+  }, [origin]);
 
   useEffect(() => {
     const ad = adRef.current;

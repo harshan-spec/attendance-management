@@ -2,6 +2,7 @@ node_modules/
 .next/
 out/
 .vercel/
+.netlify/
 coverage/
 .env*
 !.env.example

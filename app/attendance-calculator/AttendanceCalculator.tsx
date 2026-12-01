@@ -7,7 +7,7 @@ import { Icon } from "@/app/dashboard/Icons";
 import { PublicLegalLinks } from "@/app/legal/PublicLegalLinks";
 import { CalculatorAd } from "./CalculatorAd";
 
-export function AttendanceCalculator() {
+export function AttendanceCalculator({ adOrigin }: { adOrigin: string }) {
   const [attendedText, setAttendedText] = useState("42");
   const [conductedText, setConductedText] = useState("50");
   const [targetText, setTargetText] = useState("75");
@@ -77,7 +77,7 @@ export function AttendanceCalculator() {
         </div>
         <p className="calculator-disclaimer">Attendly is an independent planning tool, not your college’s official attendance record. Check important totals and eligibility with your institution.</p>
       </section>
-      <section className="card calculator-guide"><h2>Plan your next week with clearer numbers</h2><p>Understand recovery periods, how future classes change both totals, and why a forecast must follow your actual timetable.</p><Link href="/guides">Read the attendance planning guide →</Link></section><CalculatorAd />
+      <section className="card calculator-guide"><h2>Plan your next week with clearer numbers</h2><p>Understand recovery periods, how future classes change both totals, and why a forecast must follow your actual timetable.</p><Link href="/guides">Read the attendance planning guide →</Link></section><CalculatorAd origin={adOrigin} />
       <section className="calculator-faq" aria-labelledby="calculator-faq-title">
         <h2 id="calculator-faq-title">A few useful details</h2>
         <details><summary>How is overall attendance different?</summary><p>Overall attendance uses the sum of attended periods across all subjects divided by the sum of conducted periods. It is not the average of your subject percentages.</p></details>

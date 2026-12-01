@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
+import { siteUrl } from "@/lib/site-url";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://attendance-management-beta-flax.vercel.app";
   return [
     { url: new URL("/guides", siteUrl).toString(), changeFrequency: "monthly", priority: 0.8 },
     { url: new URL("/about", siteUrl).toString(), changeFrequency: "yearly", priority: 0.5 },
