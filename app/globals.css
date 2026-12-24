@@ -572,7 +572,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .calculator-signin p { margin: 6px 0 0; color: #597269; font-size: 13px; line-height: 1.6; }
 .calculator-card { margin-top: 28px; padding: clamp(20px, 4vw, 30px); }
 .calculator-inputs { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
-.calculator-result { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-top: 20px; padding: 19px 20px; border-radius: 12px; color: #eff8f2; background: #214b41; }
+.calculator-result { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px; margin-top: 20px; padding: 19px 20px; border-radius: 12px; color: #eff8f2; background: #214b41; }
+.calculator-plan { margin: 14px 0 0; color: #295e4e; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .calculator-result-label { color: #bdd2c7; font-size: 11px; font-weight: 660; letter-spacing: .1em; }
 .calculator-result strong { display: block; margin-top: 4px; font-size: 34px; font-weight: 620; letter-spacing: -.05em; }
 .calculator-result p { margin: 3px 0 0; color: #c2d6ca; font-size: 11px; }

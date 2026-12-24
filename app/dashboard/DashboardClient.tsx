@@ -1392,7 +1392,7 @@ function SettingsView({ settings, preview, onSave, onDeleteAccount }: {
       <button className="button button-primary settings-save" onClick={() => onSave(draft)}><Icon name="check"/>Save settings</button>
     </section>
     <FeedbackForm preview={preview} />
-    <section className="card settings-card delete-account-card"><h2>Delete account</h2><p>Remove your Attendly account and permanently erase its saved data.</p>
+    <section className="card settings-card delete-account-card"><h2>Delete account</h2><p>Remove your account and workspace. Feedback messages may remain without a link to your account.</p>
       <div className="settings-note">This deletes your attendance, subjects, semesters, timetable, and account profile. You’ll confirm your password before deletion.</div>
       <button className="button button-danger settings-save" disabled={preview} onClick={onDeleteAccount}><Icon name="archive"/>{preview ? "Unavailable in preview" : "Delete account and data"}</button>
     </section>

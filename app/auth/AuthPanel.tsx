@@ -415,7 +415,7 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
           </div>
           <Link href="/attendance-calculator" className="auth-calculator-link">Try the public attendance calculator <ArrowUpRight /></Link>
         </div>
-        <div className="auth-footnote"><span>Private by design</span><PublicLegalLinks className="auth-legal-links" /></div>
+        <div className="auth-footnote"><span>Private by design</span><PublicLegalLinks className="auth-legal-links" includePrivacy /></div>
       </section>
     </main>
   );

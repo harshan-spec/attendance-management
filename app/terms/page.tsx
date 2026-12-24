@@ -17,7 +17,7 @@ export default function TermsPage() {
     </LegalSection>
     <LegalSection title="Your records and account">
       <p>You are responsible for entering accurate dates, subjects, period counts, and attendance statuses, and for keeping your sign-in credentials secure. Attendance calculations and planner forecasts depend on the information you enter. Verify important decisions against your institution's official records and policies.</p>
-      <p>Do not use Attendly to access another person's account, disrupt the service, or store information you are not permitted to use. You can export reports before deleting your account. Account deletion permanently removes your Attendly account and related workspace records.</p>
+      <p>Do not use Attendly to access another person's account, disrupt the service, or store information you are not permitted to use. You can export reports before deleting your account. Account deletion permanently removes your Attendly account and related workspace records. Feedback may remain without its account link, as explained in the <Link href="/privacy">privacy policy</Link>.</p>
     </LegalSection>
     <LegalSection title="Availability and changes">
       <p>Features, external timetable availability, and service availability can change. Attendly cannot guarantee that a college PDF will always be available or that its contents are current. You remain responsible for maintaining your own records and checking official sources.</p>

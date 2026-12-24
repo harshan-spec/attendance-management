@@ -6,6 +6,7 @@ import { formatPercentage } from "@/lib/attendance";
 import { Icon } from "@/app/dashboard/Icons";
 import { PublicLegalLinks } from "@/app/legal/PublicLegalLinks";
 import { CalculatorAd } from "./CalculatorAd";
+import { getTargetPlan } from "./target-plan";
 
 export function AttendanceCalculator({ adOrigin }: { adOrigin: string }) {
   const [attendedText, setAttendedText] = useState("42");
@@ -23,7 +24,11 @@ export function AttendanceCalculator({ adOrigin }: { adOrigin: string }) {
       : null;
   const targetError = target !== null && (!Number.isFinite(target) || target < 0 || target > 100)
     ? "Choose a target between 0% and 100%."
-    : null;
+    : target !== null && Math.round(target * 100) / 100 !== target
+      ? "Enter a target with up to two decimal places."
+      : null;
+  const plan = attended !== null && conducted !== null && target !== null
+    ? getTargetPlan(attended, conducted, target) : null;
   const percentage = attended !== null && conducted !== null && conducted > 0 && !countError
     ? (attended / conducted) * 100
     : null;
@@ -36,7 +41,7 @@ export function AttendanceCalculator({ adOrigin }: { adOrigin: string }) {
   return <div className="calculator-page">
     <header className="calculator-header">
       <Link href="/attendance-calculator" className="brand"><span className="brand-mark"><Icon name="check"/></span><span>attendly<span className="brand-period">.</span></span></Link>
-      <nav aria-label="Public navigation"><Link href="/attendance-calculator">Calculator</Link><Link href="/login">Sign in <Icon name="external"/></Link></nav>
+      <nav aria-label="Public navigation"><Link href="/guides">Planning guide</Link><Link href="/login">Sign in <Icon name="external"/></Link></nav>
     </header>
     <main className="calculator-main">
       <div className="eyebrow">FREE ATTENDANCE TOOL</div>
@@ -52,10 +57,18 @@ export function AttendanceCalculator({ adOrigin }: { adOrigin: string }) {
           <label className="field-label">Periods conducted<input type="number" inputMode="numeric" min="0" step="1" value={conductedText} onChange={(event) => setConductedText(event.target.value)} aria-describedby="period-error"/></label>
           <label className="field-label">Required attendance (%)<input type="number" inputMode="decimal" min="0" max="100" step="0.01" value={targetText} onChange={(event) => setTargetText(event.target.value)} aria-describedby="target-error"/></label>
         </div>
-        <div className="calculator-result">
+        <div className="calculator-result" role="status">
           <div><span className="calculator-result-label">YOUR ATTENDANCE</span><strong>{formatPercentage(percentage)}</strong><p>{resultCopy}</p></div>
-          {percentage !== null && target !== null && !targetError && <span className="status-pill">{percentage >= target ? `Meets ${target}% target` : `${(target - percentage).toFixed(2)}% below target`}</span>}
+          {plan && <span className="status-pill">{plan.meets ? "Meets" : "Below"} {target}% target</span>}
         </div>
+        {plan && <p className="calculator-plan" aria-live="polite">
+          {plan.meets
+            ? plan.canMiss === null ? "A 0% target sets no attendance minimum."
+              : plan.canMiss === BigInt(0) ? "Missing the next period would put you below target."
+              : `You could miss up to ${plan.canMiss} more ${plan.canMiss === BigInt(1) ? "period" : "periods"} in a row and still meet this target.`
+            : plan.mustAttend === null ? "After an absence, attending future periods cannot restore exactly 100%."
+              : `Attend the next ${plan.mustAttend} ${plan.mustAttend === BigInt(1) ? "period" : "periods"} in a row to reach this target.`}
+        </p>}
         {countError && <p className="calculator-error" id="period-error" role="alert">{countError}</p>}
         {targetError && <p className="calculator-error" id="target-error" role="alert">{targetError}</p>}
       </section>
@@ -80,7 +93,7 @@ export function AttendanceCalculator({ adOrigin }: { adOrigin: string }) {
       <section className="card calculator-guide"><h2>Plan your next week with clearer numbers</h2><p>Understand recovery periods, how future classes change both totals, and why a forecast must follow your actual timetable.</p><Link href="/guides">Read the attendance planning guide →</Link></section><CalculatorAd origin={adOrigin} />
       <section className="calculator-faq" aria-labelledby="calculator-faq-title">
         <h2 id="calculator-faq-title">A few useful details</h2>
-        <details><summary>How is overall attendance different?</summary><p>Overall attendance uses the sum of attended periods across all subjects divided by the sum of conducted periods. It is not the average of your subject percentages.</p></details>
+        <details><summary>Why can a rounded percentage look like it meets the target?</summary><p>The target check uses exact counts. For example, 7,500 of 10,001 periods is just under 75% but rounds to 74.99%. After two more attended periods, 7,502 of 10,003 rounds to 75.00% and is still just below target. One more brings you to 7,503 of 10,004, exactly 75%.</p></details>
         <details><summary>What does 0 conducted periods mean?</summary><p>No percentage can be calculated until at least one class period has been conducted. Attendly shows “No attendance recorded” instead of treating 0 ÷ 0 as a percentage.</p></details>
         <details><summary>Can I track attendance by day?</summary><p>Yes. In your Attendly dashboard, each class record includes its date, day, subject, period count, and present or absent status.</p></details>
         <details><summary>Are my calculator entries saved?</summary><p>No. The public calculator works in your browser and does not save the numbers you enter. Sign in to Attendly to record attendance in a personal workspace.</p></details>
