@@ -188,14 +188,28 @@ test("leave counts each date once, excludes elapsed dates and subtracts recorded
     {date:"2027-01-04",subjectId:"lab",periods:1,attended:1},
     {date:"2027-01-03",subjectId:"math",periods:4,attended:3},
   ];
-  const plan = attendance.getDateProjection("2027-01-04", ["2027-01-11","2027-01-03","2027-01-04","2027-01-10","2027-01-04"], schedule, records);
+  const plan = attendance.getDateProjection("2027-01-04", ["2027-01-11","2027-01-03","2027-01-04","2027-01-10","2027-01-04"].map(date => ({date, choice:"leave"})), schedule, records);
   assert.deepEqual(plan.days.map(day => day.remaining), [1,0,2]);
-  assert.equal(plan.selectedPeriods.get("lab"), 3);
+  assert.equal(plan.leaving.get("lab"), 3);
   assert.equal(plan.otherPeriods.get("math"), 1);
-  const lab = attendance.projectSubjectDates(attendance.getSubjectTotals(records,"lab"),plan.selectedPeriods.get("lab"),plan.otherPeriods.get("lab"));
-  assert.deepEqual(lab, {attend:100, miss:25, attendOtherDays:25});
-  assert.deepEqual(attendance.projectSubjectDates(attendance.getTotals([]),0,0), {attend:null, miss:null, attendOtherDays:null});
-  assert.deepEqual(attendance.projectSubjectDates(attendance.getTotals(records),2,3), {attend:6/7*100, miss:4/7*100, attendOtherDays:70});
+  assert.equal(attendance.projectSubjectDates(attendance.getSubjectTotals(records,"lab"),0,plan.leaving.get("lab")),25);
+  assert.equal(attendance.projectSubjectDates(attendance.getTotals([]),0,0),null);
+});
+
+test("mixed date choices give one forecast and exclude gaps unless requested", () => {
+  const schedule = [1,2,3].map(weekday => ({weekday,subjectId:"math",hour:1}));
+  const choices = [{date:"2027-01-04",choice:"attend"},{date:"2027-01-06",choice:"leave"}];
+  const totals = attendance.getTotals([{periods:10,attended:8}]);
+  const plan = attendance.getDateProjection("2027-01-04",choices,schedule,[]);
+  const attend = plan.attending.get("math");
+  const leave = plan.leaving.get("math");
+  assert.equal(attend,1);
+  assert.equal(leave,1);
+  assert.equal(attendance.projectSubjectDates(totals,attend,leave),75);
+  assert.equal(attendance.projectSubjectDates(totals,attend+plan.otherPeriods.get("math"),leave),10/13*100);
+  const edited = attendance.getDateProjection("2027-01-04", [...choices,{date:"2027-01-06",choice:"attend"}],schedule,[]);
+  assert.equal(edited.leaving.size,0);
+  assert.equal(attendance.projectSubjectDates(totals,edited.attending.get("math"),0),10/12*100);
 });
 
 test("working-day estimates match daily counts across weekends, year changes and leap days", () => {
@@ -206,9 +220,9 @@ test("working-day estimates match daily counts across weekends, year changes and
     let count = 0;
     for (let offset=0; offset<100; offset++,day.setDate(day.getDate()+1)) {
       const missed = Number(day.getDay() >= 1 && day.getDay() <= 5);
-      const plan = attendance.getDateProjection(today,[attendance.dateKey(day)],schedule,[]);
+      const plan = attendance.getDateProjection(today,[{date:attendance.dateKey(day),choice:"leave"}],schedule,[]);
       assert.equal(plan.otherPeriods.get("a"),count);
-      assert.equal(plan.selectedPeriods.get("a") ?? 0,missed);
+      assert.equal(plan.leaving.get("a") ?? 0,missed);
       count += missed;
     }
   }

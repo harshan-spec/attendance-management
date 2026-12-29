@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useAttendlyAuth } from "@/lib/auth-context";
-import { afterAttending, afterMissing, classesNeeded, classesToAttendWithinUpcoming, dateKey, formatDate, formatDay, formatPercentage, getHealth, getDateProjection, projectSubjectDates, getRecordStatus, getSubjectTotals, getTotals, localDate } from "@/lib/attendance";
+import { afterAttending, afterMissing, classesNeeded, classesToAttendWithinUpcoming, dateKey, formatDate, formatDay, formatPercentage, getHealth, getDateProjection, projectSubjectDates, type PlannedDay, getRecordStatus, getSubjectTotals, getTotals, localDate } from "@/lib/attendance";
 import { createSampleWorkspace } from "@/lib/sample-data";
 import type { AttendanceRecord, Semester, Subject, TimetableEntry, WorkspaceData, WorkspaceSettings } from "@/lib/types";
 import { getStudyYearLabel, SVCE_FALLBACK_OPTIONS, type CollegeSelectOption, type StudentAcademicProfile, type SvceTimetableOptions } from "@/lib/svce-timetable";
@@ -1280,11 +1280,13 @@ function AttendancePlanner({ semesterId, subjects, records, timetable, needsRevi
 }) {
   const today = dateKey(new Date());
   const [selectedDate, setSelectedDate] = useState("");
-  const [planDates, setPlanDates] = useState<string[]>([]);
+  const [planDates, setPlanDates] = useState<PlannedDay[]>([]);
+  const [choice, setChoice] = useState<PlannedDay["choice"] | "">("");
+  const [includeOtherDays, setIncludeOtherDays] = useState(false);
   const [error, setError] = useState("");
   const eligibleIds = new Set(subjects.filter(subject => !subject.archived && subject.attendanceApplicable !== false).map(subject => subject.id));
   const schedule = timetable.filter(entry => entry.semesterId === semesterId && eligibleIds.has(entry.subjectId));
-  const { days, selectedPeriods, otherPeriods } =
+  const { days, attending, leaving, otherPeriods } =
     getDateProjection(today, planDates, schedule, records);
 
   function addDate(event: FormEvent<HTMLFormElement>) {
@@ -1293,45 +1295,69 @@ function AttendancePlanner({ semesterId, subjects, records, timetable, needsRevi
       setError("Select a valid date from today onward.");
       return;
     }
-    if (planDates.includes(selectedDate)) {
+    if (planDates.some(day => day.date === selectedDate)) {
       setError("This date is already in your plan.");
       return;
     }
-    setPlanDates(current => [...current, selectedDate].sort());
+    if (!choice) {
+      setError("Choose Attend or Leave for this date.");
+      return;
+    }
+    setPlanDates(current => [...current, { date: selectedDate, choice }]);
+    setChoice("");
     setSelectedDate("");
     setError("");
   }
 
   return <section className="card leave-planner">
-    <div className="card-heading"><div><h2>Attendance planner</h2><p>Choose one or more dates to compare attending and missing classes in each subject. Your records stay unchanged.</p></div></div>
+    <div className="card-heading"><div><h2>Attendance planner</h2><p>Choose Attend or Leave for each date. Only planned dates count by default. Your records stay unchanged.</p></div></div>
     {!schedule.length || needsReview ? <div className="planner-empty">
       {needsReview ? "Review and save your imported timetable before planning attendance." : "Set up your weekly timetable to plan attendance."}
       <button className="text-link" onClick={onTimetable}>Open timetable <Icon name="arrow"/></button>
     </div> : <>
       <form className="leave-date-form" onSubmit={addDate}>
         <label className="field-label">Class date<input type="date" min={today} required value={selectedDate} onChange={event => { setSelectedDate(event.target.value); setError(""); }}/></label>
+        <label className="field-label">Plan for this date
+          <select required value={choice} onChange={event => { setChoice(event.target.value as PlannedDay["choice"] | ""); setError(""); }}>
+            <option value="" disabled>Choose Attend or Leave</option>
+            <option value="attend">Attend</option>
+            <option value="leave">Leave</option>
+          </select>
+        </label>
         <button className="button button-primary" type="submit"><Icon name="plus"/>Add date</button>
       </form>
       {error && <p role="alert" className="form-message form-error">{error}</p>}
       {days.length > 0 && <>
         <div className="leave-date-list">
-          {days.map(day => <div className="leave-date-item" key={day.date}><div><strong>{formatDay(day.date)}, {formatDate(day.date)}</strong><small>{day.remaining} upcoming {day.remaining === 1 ? "period" : "periods"}{day.scheduled > day.remaining ? " · previously recorded periods excluded" : day.scheduled === 0 ? " · no scheduled classes" : ""}</small></div><button type="button" className="icon-button" aria-label={`Remove ${day.date}`} onClick={() => setPlanDates(current => current.filter(date => date !== day.date))}><Icon name="close"/></button></div>)}
+          {days.map(day => <div className="leave-date-item" key={day.date}>
+            <div><strong>{formatDay(day.date)}, {formatDate(day.date)}</strong><small>{day.remaining} upcoming {day.remaining === 1 ? "period" : "periods"}{day.scheduled > day.remaining ? " · recorded periods excluded" : day.scheduled === 0 ? " · no scheduled classes" : ""}</small></div>
+            <select aria-label={`Plan for ${formatDate(day.date)}`} value={day.choice} onChange={event => {
+              const next = event.target.value as PlannedDay["choice"];
+              setPlanDates(current => current.map(item => item.date === day.date ? { ...item, choice: next } : item));
+            }}>
+              <option value="attend">Attend</option>
+              <option value="leave">Leave</option>
+            </select>
+            <button type="button" className="icon-button" aria-label={`Remove ${day.date}`} onClick={() => {
+              setPlanDates(current => current.filter(item => item.date !== day.date));
+              if (days.length === 1) setIncludeOtherDays(false);
+              setError("");
+            }}><Icon name="close"/></button>
+          </div>)}
         </div>
-        <button type="button" className="text-link" onClick={() => { setPlanDates([]); setError(""); }}>Clear dates</button>
-        <p className="planner-rule-note">Attend and Miss count only the selected dates. The last estimate assumes you miss those dates and attend every other scheduled period from today through {formatDate(days[days.length - 1].date)}.</p>
+        <button type="button" className="text-link" onClick={() => { setPlanDates([]); setIncludeOtherDays(false); setError(""); }}>Clear dates</button>
+        <label className="attendance-applicable-check"><input type="checkbox" checked={includeOtherDays} onChange={event => setIncludeOtherDays(event.target.checked)}/>Assume I attend all other scheduled days from today through {formatDate(days[days.length - 1].date)}</label>
         <div className="date-projections" aria-live="polite">
           {subjects.map(subject => {
             const totals = getSubjectTotals(records, subject.id);
-            const selected = selectedPeriods.get(subject.id) ?? 0;
-            const other = otherPeriods.get(subject.id) ?? 0;
-            const plan = projectSubjectDates(totals, selected, other);
+            const attend = (attending.get(subject.id) ?? 0) + (includeOtherDays ? otherPeriods.get(subject.id) ?? 0 : 0);
+            const leave = leaving.get(subject.id) ?? 0;
+            const projected = projectSubjectDates(totals, attend, leave);
             return <article className="subject-projection" key={subject.id}>
-              <div><h3>{subject.name}</h3><small>{subject.requiredAttendance}% target · {selected} selected {selected === 1 ? "period" : "periods"}</small></div>
+              <div><h3>{subject.name}</h3><small>{subject.requiredAttendance}% target · {attend} periods to attend · {leave} to miss</small></div>
               {[
                 { label: "Current", value: totals.percentage },
-                { label: "Attend selected", value: plan.attend },
-                { label: "Miss selected", value: plan.miss },
-                { label: "Miss selected, attend other days", value: plan.attendOtherDays },
+                { label: "Projected", value: projected },
               ].map(({ label, value }) => <div key={label}>
                 <small>{label}</small>
                 <strong className={getHealth(value, subject.requiredAttendance) === "critical" ? "below-target" : ""}>{formatPercentage(value)}</strong>

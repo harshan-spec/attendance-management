@@ -128,14 +128,17 @@ export function getSubjectTotals(
   return getTotals(records.filter((record) => record.subjectId === subjectId));
 }
 
+export type PlannedDay = { date: string; choice: "attend" | "leave" };
+
 /** Schedule and records must belong to the active attendance-applicable subjects. */
 export function getDateProjection(
   today: string,
-  selectedDates: string[],
+  selectedDates: PlannedDay[],
   schedule: TimetableEntry[],
   records: AttendanceRecord[],
 ) {
-  const dates = [...new Set(selectedDates.filter(date => date >= today))].sort();
+  const choices = new Map(selectedDates.filter(day => day.date >= today).map(day => [day.date, day.choice]));
+  const dates = [...choices.keys()].sort();
   const lastDate = dates.at(-1);
   const weeklyCounts = new Map<number, Map<string, number>>();
   for (const entry of schedule) {
@@ -157,10 +160,12 @@ export function getDateProjection(
     for (const [subjectId, count] of counts) {
       counts.set(subjectId, Math.max(0, count - (recorded?.get(subjectId) ?? 0)));
     }
-    return { date, counts, scheduled, remaining: [...counts.values()].reduce((total, count) => total + count, 0) };
+    return { date, choice: choices.get(date)!, counts, scheduled, remaining: [...counts.values()].reduce((total, count) => total + count, 0) };
   });
-  const selectedPeriods = new Map<string, number>();
+  const attending = new Map<string, number>();
+  const leaving = new Map<string, number>();
   for (const day of days) {
+    const selectedPeriods = day.choice === "attend" ? attending : leaving;
     for (const [subjectId, periods] of day.counts) selectedPeriods.set(subjectId, (selectedPeriods.get(subjectId) ?? 0) + periods);
   }
   const otherPeriods = new Map<string, number>();
@@ -184,18 +189,14 @@ export function getDateProjection(
         otherPeriods.set(subjectId, (otherPeriods.get(subjectId) ?? 0) - alreadyCounted);
       }
     }
-    for (const [subjectId, periods] of selectedPeriods) {
-      otherPeriods.set(subjectId, Math.max(0, (otherPeriods.get(subjectId) ?? 0) - periods));
+    for (const [id, periods] of otherPeriods) {
+      otherPeriods.set(id, Math.max(0, periods - (attending.get(id) ?? 0) - (leaving.get(id) ?? 0)));
     }
   }
-  return { days, selectedPeriods, otherPeriods };
+  return { days, attending, leaving, otherPeriods };
 }
 
-export function projectSubjectDates(totals: AttendanceTotals, selected: number, other: number) {
-  const conducted = totals.conducted + selected + other;
-  return {
-    attend: afterAttending(totals, selected),
-    miss: afterMissing(totals, selected),
-    attendOtherDays: conducted ? (totals.attended + other) / conducted * 100 : null,
-  };
+export function projectSubjectDates(totals: AttendanceTotals, attend: number, leave: number) {
+  const conducted = totals.conducted + attend + leave;
+  return conducted ? (totals.attended + attend) / conducted * 100 : null;
 }

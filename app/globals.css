@@ -983,10 +983,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .leave-date-form .field-label { flex: 1 1 190px; max-width: 320px; }
 .leave-date-list { display: grid; gap: 8px; margin-bottom: 10px; }
 .leave-date-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--panel-soft); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.leave-date-item > div { flex: 1; min-width: 0; }
+.leave-date-item select { color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; min-height: 42px; }
+@media (max-width: 540px) {
+  .leave-date-item { flex-wrap: wrap; }
+  .leave-date-item > div { flex-basis: 100%; }
+  .leave-date-item select { flex: 1; }
+}
 .leave-date-item strong, .leave-date-item small { display: block; overflow-wrap: anywhere; }
 .leave-date-item small { margin-top: 4px; color: var(--muted); }
 .date-projections { display: grid; gap: 10px; margin-top: 14px; container-type: inline-size; }
-.subject-projection { display: grid; grid-template-columns: 1.6fr 0.8fr 1fr 1fr 1.4fr; align-items: end; gap: 12px; padding: 14px; background: var(--panel-soft); border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+.subject-projection { display: grid; grid-template-columns: 2fr 1fr 1fr; align-items: end; gap: 12px; padding: 14px; background: var(--panel-soft); border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
 .subject-projection h3 { margin: 0; font-size: 14px; }
 .subject-projection small { display: block; color: var(--muted); font-size: 12px; }
 .subject-projection strong { display: block; margin-top: 4px; font-size: 18px; font-variant-numeric: tabular-nums; }
