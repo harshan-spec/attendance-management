@@ -7,8 +7,7 @@ import { afterAttending, afterMissing, classesNeeded, classesToAttendWithinUpcom
 import { createSampleWorkspace } from "@/lib/sample-data";
 import type { AttendanceRecord, Semester, Subject, TimetableEntry, WorkspaceData, WorkspaceSettings } from "@/lib/types";
 import { getStudyYearLabel, SVCE_FALLBACK_OPTIONS, type CollegeSelectOption, type StudentAcademicProfile, type SvceTimetableOptions } from "@/lib/svce-timetable";
-import { renderTimetablePdfPages } from "@/lib/svce-timetable-render";
-import { readCachedCollegeTimetable, writeCachedCollegeTimetable } from "@/lib/college-timetable-cache";
+import { findCollegeTemplate, createTemplateWorkspace } from "@/lib/college-timetable-templates";
 import { createId } from "@/lib/id";
 import { Icon, type IconName } from "@/app/dashboard/Icons";
 import { PublicLegalLinks } from "@/app/legal/PublicLegalLinks";
@@ -42,7 +41,7 @@ const viewMeta: Record<ViewKey, { title: string; subtitle: string; icon: IconNam
   subjects: { title: "Your subjects", subtitle: "Keep every subject above its 75% attendance floor.", icon: "book" },
   attendance: { title: "Class history", subtitle: "Every class, with its date, day, periods, and status.", icon: "clock" },
   calendar: { title: "Calendar", subtitle: "Review recorded attendance by date.", icon: "calendar" },
-  timetable: { title: "Timetable", subtitle: "Plan seven class hours each weekday, Monday through Friday.", icon: "book-open" },
+  timetable: { title: "Timetable", subtitle: "Plan class hours each weekday, Monday through Friday.", icon: "book-open" },
   internals: { title: "Internal marks", subtitle: "Enter assessment marks and see the calculated internal score for each subject.", icon: "chart" },
   planner: { title: "Plan ahead", subtitle: "See what future classes could change before they happen.", icon: "target" },
   reports: { title: "Semester report", subtitle: "A subject-by-subject summary you can take with you.", icon: "chart" },
@@ -65,12 +64,13 @@ const navItems: { key: ViewKey; label: string; icon: IconName; mobileHide?: bool
 
 function blankWorkspace(academicProfile?: StudentAcademicProfile | null): WorkspaceData {
   const id = createId();
+  const templateData = createTemplateWorkspace(id, academicProfile);
+  if (academicProfile && templateData.timetable.length) academicProfile = { ...academicProfile, timetableReviewed: false };
   return {
     semesters: [{ id, name: academicProfile ? `Semester ${String(academicProfile.semester).padStart(2, "0")}` : "My first semester", startDate: dateKey(new Date()), endDate: "", archived: false, ...(academicProfile ? { academicProfile } : {}) }],
     activeSemesterId: id,
-    subjects: [],
+    ...templateData,
     records: [],
-    timetable: [],
     settings: { overallTarget: 80, defaultSubjectTarget: 75, theme: "light" },
   };
 }
@@ -274,6 +274,11 @@ export function DashboardClient() {
     setDialog({ kind: "attendance", subjectId, date });
   }
   function openWholeDayAttendance(date?: string) {
+    if (activeSemester?.academicProfile?.timetableReviewed === false) {
+      setView("timetable");
+      notify("Review the imported timetable and save it before marking a whole day.");
+      return;
+    }
     if (!currentSubjects.length) {
       setDialog({ kind: "subject" });
       notify("Add a subject and fill in your weekly timetable before marking a whole day.");
@@ -408,11 +413,31 @@ export function DashboardClient() {
       return { ...subject, internalMarks };
     }) }));
   }
+  function importCollegeTemplate(batchNumber: 1 | 2) {
+    if (!activeSemester || !data) return;
+    const profile = activeSemester.academicProfile ?? user?.academicProfile;
+    if (!profile || data.timetable.some(entry => entry.semesterId === activeSemester.id)) return;
+    const academicProfile = { ...profile, batchNumber, timetableReviewed: false };
+    const imported = createTemplateWorkspace(activeSemester.id, academicProfile);
+    if (!imported.timetable.length && !imported.subjects.length) return;
+    const existing = data.subjects.filter(subject => subject.semesterId === activeSemester.id && !subject.archived);
+    const replacements = new Map(imported.subjects.map(subject => [subject.id, existing.find(item => item.code && item.code.trim().toUpperCase() === subject.code.trim().toUpperCase())?.id ?? subject.id]));
+    updateData(current => ({
+      ...current,
+      semesters: current.semesters.map(semester => semester.id === activeSemester.id ? { ...semester, academicProfile } : semester),
+      subjects: [...current.subjects, ...imported.subjects.filter(subject => replacements.get(subject.id) === subject.id)],
+      timetable: [...current.timetable, ...imported.timetable.map(entry => ({ ...entry, subjectId: replacements.get(entry.subjectId) ?? entry.subjectId }))],
+    }));
+    notify("Timetable imported. Review the subjects and periods before marking attendance.");
+  }
+
   function saveSemester(semester: Semester) {
-    updateData((current) => ({ ...current, semesters: [...current.semesters, semester], activeSemesterId: semester.id }));
+    const templateData = createTemplateWorkspace(semester.id, semester.academicProfile);
+    if (semester.academicProfile && templateData.timetable.length) semester = { ...semester, academicProfile: { ...semester.academicProfile, timetableReviewed: false } };
+    updateData((current) => ({ ...current, semesters: [...current.semesters, semester], activeSemesterId: semester.id, subjects: [...current.subjects, ...templateData.subjects], timetable: [...current.timetable, ...templateData.timetable] }));
     setDialog(null);
     setView("timetable");
-    notify("Semester created. Loading its college timetable.");
+    notify("Semester created. Review your subjects and timetable.");
   }
   function setActiveSemester(id: string) {
     if (!data?.semesters.some((semester) => semester.id === id && !semester.archived)) return;
@@ -449,11 +474,12 @@ export function DashboardClient() {
     updateData((current) => ({ ...current, settings }));
     notify("Your attendance targets and display preference were updated.");
   }
-  function saveTimetable(entries: TimetableEntry[]) {
+  function saveTimetable(entries: TimetableEntry[], timetableBreaks?: StudentAcademicProfile["timetableBreaks"]) {
     if (!activeSemester) return;
     updateData((current) => ({
       ...current,
       timetable: [...current.timetable.filter((entry) => entry.semesterId !== activeSemester.id), ...entries],
+      semesters: current.semesters.map(semester => semester.id === activeSemester.id && semester.academicProfile ? { ...semester, academicProfile: { ...semester.academicProfile, timetableReviewed: true, ...(timetableBreaks ? { timetableBreaks } : {}) } } : semester),
     }));
     notify("Your weekly timetable was updated.");
   }
@@ -613,7 +639,7 @@ export function DashboardClient() {
           {view === "subjects" && <SubjectsView subjects={semesterSubjects} records={semesterRecords} onAdd={() => setDialog({ kind: "subject" })} onEdit={(subject) => setDialog({ kind: "subject", subject })} onLog={openAttendance} onQuickLog={quickLog} onArchive={(subject) => setDialog({ kind: "archive-subject", subject })} showArchived={showArchived} onToggleArchived={() => setShowArchived((value) => !value)} />}
           {view === "attendance" && <AttendanceView subjects={attendanceSubjects} records={semesterRecords} onEdit={(record) => setDialog({ kind: "attendance", record })} onDelete={(record) => setDialog({ kind: "delete-record", record })} onAdd={() => openAttendance()} onWholeDay={() => openWholeDayAttendance()} />}
           {view === "calendar" && <CalendarView subjects={attendanceSubjects} records={semesterRecords} onAdd={(date) => openAttendance(undefined, date)} onWholeDay={openWholeDayAttendance} />}
-          {view === "timetable" && activeSemester && <TimetableView semesterId={activeSemester.id} semesterName={activeSemester.name} academicProfile={user.academicProfile} semesterAcademicProfile={activeSemester.academicProfile} subjects={semesterSubjects} timetable={data.timetable} onSave={saveTimetable} onAddSubject={() => setDialog({ kind: "subject" })} />}
+          {view === "timetable" && activeSemester && <TimetableView semesterId={activeSemester.id} semesterName={activeSemester.name} academicProfile={user.academicProfile} semesterAcademicProfile={activeSemester.academicProfile} subjects={semesterSubjects} timetable={data.timetable} onSave={saveTimetable} onImport={importCollegeTemplate} onAddSubject={() => setDialog({ kind: "subject" })} />}
           {view === "internals" && <InternalMarksView subjects={currentSubjects} onChange={updateInternalMark} onAddSubject={() => setDialog({ kind: "subject" })} />}
           {view === "planner" && <PlannerView subjects={currentSubjects} records={activeRecords} overallTarget={data.settings.overallTarget} />}
           {view === "reports" && <ReportsView subjects={currentSubjects} records={activeRecords} totals={totals} target={data.settings.overallTarget} subjectId={selectedReportSubjectId} onSubjectChange={setReportSubjectId} onExport={() => exportCsv(selectedReportSubjectId)} />}
@@ -964,119 +990,40 @@ function timetableDraft(entries: TimetableEntry[], semesterId: string) {
 }
 
 function TimetableView({
-  semesterId, semesterName, academicProfile, semesterAcademicProfile, subjects, timetable, onSave, onAddSubject,
+  semesterId, semesterName, academicProfile, semesterAcademicProfile, subjects, timetable, onSave, onImport, onAddSubject,
 }: {
   semesterId: string; semesterName: string; academicProfile?: StudentAcademicProfile | null; semesterAcademicProfile?: StudentAcademicProfile; subjects: Subject[]; timetable: TimetableEntry[];
-  onSave: (entries: TimetableEntry[]) => void; onAddSubject: () => void;
+  onSave: (entries: TimetableEntry[], breaks?: StudentAcademicProfile["timetableBreaks"]) => void; onImport: (batch: 1 | 2) => void; onAddSubject: () => void;
 }) {
   const activeEntries = timetable.filter((entry) => entry.semesterId === semesterId);
   const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>(() => ({ [semesterId]: timetableDraft(timetable, semesterId) }));
   const [editingSemesters, setEditingSemesters] = useState<Record<string, boolean>>({});
-  const [collegeRefresh, setCollegeRefresh] = useState<{ id: number; profileKey: string } | null>(null);
-  const refreshSequence = useRef(0);
-  const lastHandledRefresh = useRef(0);
-  const [collegePdf, setCollegePdf] = useState<{ status: "loading" | "ready" | "unavailable"; images: string[]; message: string; sourceUrl: string | null }>({ status: "loading", images: [], message: "Fetching your matching college timetable…", sourceUrl: null });
   const draft = drafts[semesterId] ?? timetableDraft(timetable, semesterId);
+  const [importBatch, setImportBatch] = useState<"1" | "2" | "">("");
   const [splitGroup, setSplitGroup] = useState<string | null>(null);
   const scheduledIds = new Set(Object.values(draft));
   const referenceSubjects = subjects.filter((subject) => !subject.archived || scheduledIds.has(subject.id));
   const editing = editingSemesters[semesterId] ?? activeEntries.length === 0;
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
   const activeSubjects = subjects.filter((subject) => !subject.archived);
-  const timetableProfile = semesterAcademicProfile ?? academicProfile;
-  const breaks = semesterAcademicProfile ? semesterBreaks(`Semester ${semesterAcademicProfile.semester}`) : semesterBreaks(semesterName);
-  const collegeSemester = semesterAcademicProfile?.semester ?? (academicProfile ? semesterNumberFromName(semesterName, academicProfile.semester) : 0);
-  const collegeStudyYear = semesterAcademicProfile?.studyYear ?? (collegeSemester ? Math.ceil(collegeSemester / 2) : academicProfile?.studyYear ?? 0);
-  const savedSourceUrl = timetableProfile && collegeSemester === timetableProfile.semester ? timetableProfile.collegeTimetableUrl : null;
-  const profileKey = timetableProfile ? [timetableProfile.departmentCode, timetableProfile.academicYearCode, collegeStudyYear, collegeSemester, timetableProfile.sectionCode, savedSourceUrl].join("|") : "";
-  const columns: TimetableColumn[] = [];
-  for (let hour = 1; hour <= 7; hour += 1) {
-    columns.push({ kind: "hour", hour });
-    breaks.filter((pause) => pause.afterHour === hour).forEach((pause) => columns.push({ kind: "break", ...pause }));
+  const timetableProfile = semesterAcademicProfile ?? (academicProfile && semesterNumberFromName(semesterName, academicProfile.semester) === academicProfile.semester ? academicProfile : null);
+  const template = findCollegeTemplate(timetableProfile);
+  const [breakDrafts, setBreakDrafts] = useState<Record<string, NonNullable<StudentAcademicProfile["timetableBreaks"]>>>({});
+  const customBreaks = breakDrafts[semesterId] ?? semesterAcademicProfile?.timetableBreaks ?? {};
+  const breaks = template?.breaks ?? semesterBreaks(semesterName);
+  const hourCount = Math.max(template?.batches[0][0]?.length ?? 7, ...activeEntries.map(entry => entry.hour));
+  function columnsFor(day?: number) {
+    const pauses = day ? customBreaks[day] ?? template?.dayBreaks?.[day] ?? breaks : breaks;
+    const columns: TimetableColumn[] = [];
+    for (let hour = 1; hour <= hourCount; hour += 1) {
+      columns.push({ kind: "hour", hour });
+      pauses.filter((pause) => pause.afterHour === hour).forEach(pause => columns.push({ kind: "break", ...pause }));
+    }
+    return columns;
   }
-
-  useEffect(() => {
-    if (!timetableProfile) {
-      setCollegePdf({ status: "unavailable", images: [], message: "No matching college timetable was found. Your editable weekday timetable is still available below.", sourceUrl: null });
-      return;
-    }
-
-    const controller = new AbortController();
-    let imageUrls: string[] = [];
-    const params = new URLSearchParams({
-      mode: "pdf",
-      department: timetableProfile.departmentCode,
-      academicYear: timetableProfile.academicYearCode,
-      studyYear: String(collegeStudyYear),
-      semester: String(collegeSemester),
-      section: timetableProfile.sectionCode,
-      attempt: String(collegeRefresh?.id ?? 0),
-    });
-
-    const cacheKey = `svce:v1:${profileKey}`;
-    const forceRefresh = collegeRefresh?.profileKey === profileKey && collegeRefresh.id > lastHandledRefresh.current;
-    if (forceRefresh && collegeRefresh) lastHandledRefresh.current = collegeRefresh.id;
-    setCollegePdf({
-      status: "loading",
-      images: [],
-      message: forceRefresh ? "Refreshing the official college timetable…" : "Loading your saved college timetable…",
-      sourceUrl: null,
-    });
-
-    async function loadCollegePdf() {
-      if (!forceRefresh) {
-        const cachedPdf = await readCachedCollegeTimetable(cacheKey);
-        if (cachedPdf) return cachedPdf;
-      }
-
-      if (!controller.signal.aborted) {
-        setCollegePdf({ status: "loading", images: [], message: "Fetching your matching college timetable…", sourceUrl: null });
-      }
-      const response = await fetch(`/api/svce-timetable?${params.toString()}`, { signal: controller.signal, cache: "no-store" });
-      if (!response.ok || !response.headers.get("content-type")?.toLowerCase().includes("application/pdf")) {
-        const result = response.headers.get("content-type")?.toLowerCase().includes("application/json")
-          ? await response.json() as { message?: string }
-          : null;
-        throw new Error(typeof result?.message === "string" && result.message
-          ? result.message
-          : "The matching college timetable could not be fetched. Your editable weekday timetable is still available below.");
-      }
-
-      const pdfBytes = await response.arrayBuffer();
-      const sourceUrl = response.headers.get("X-College-Timetable-Url");
-      await writeCachedCollegeTimetable(cacheKey, pdfBytes, sourceUrl);
-      return { bytes: pdfBytes, sourceUrl };
-    }
-
-    loadCollegePdf()
-      .then(async (cachedPdf) => ({
-        images: controller.signal.aborted ? [] : await renderTimetablePdfPages(cachedPdf.bytes),
-        sourceUrl: cachedPdf.sourceUrl,
-      }))
-      .then(({ images, sourceUrl }) => {
-        if (controller.signal.aborted) {
-          images.forEach((url) => URL.revokeObjectURL(url));
-          return;
-        }
-        imageUrls = images;
-        setCollegePdf({ status: "ready", images, message: `The original timetable is shown as ${images.length} full PDF page${images.length === 1 ? "" : "s"}, without cropping. Fill the Attendly weekday timetable below separately for whole-day attendance marking.`, sourceUrl });
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setCollegePdf({
-          status: "unavailable",
-          images: [],
-          message: error instanceof Error && error.message.includes("toHex is not a function")
-            ? "The college timetable could not be previewed. Please refresh to try again. Your editable weekday timetable is still available below."
-            : error instanceof Error ? error.message : "The college timetable could not be previewed. Your editable weekday timetable is still available below.",
-          sourceUrl: null,
-        });
-      });
-
-    return () => {
-      controller.abort();
-      imageUrls.forEach((url) => URL.revokeObjectURL(url));
-    };
-  }, [timetableProfile, profileKey, collegeRefresh]);
+  const columns = columnsFor();
+  const varyingBreaks = Boolean(Object.keys(customBreaks).length || (template?.dayBreaks && Object.keys(template.dayBreaks).length));
+  const totalColumns = Math.max(columns.length, ...timetableDays.map(day => columnsFor(day.weekday).length));
 
   function setSlot(weekday: number, hour: number, subjectId: string, span = 1) {
     setSplitGroup(null);
@@ -1094,23 +1041,25 @@ function TimetableView({
     setEditingSemesters((current) => ({ ...current, [semesterId]: true }));
   }
   function cancelEditing() {
+    setBreakDrafts(current => { const next = { ...current }; delete next[semesterId]; return next; });
     setDrafts((current) => ({ ...current, [semesterId]: timetableDraft(timetable, semesterId) }));
     setEditingSemesters((current) => ({ ...current, [semesterId]: false }));
   }
   function save() {
     const entries: TimetableEntry[] = [];
     for (const day of timetableDays) {
-      for (let hour = 1; hour <= 7; hour += 1) {
+      for (let hour = 1; hour <= hourCount; hour += 1) {
         const subjectId = draft[timetableKey(day.weekday, hour)];
         if (subjectId && subjectById.has(subjectId)) entries.push({ semesterId, weekday: day.weekday, hour, subjectId });
       }
     }
-    onSave(entries);
+    onSave(entries, customBreaks);
     setEditingSemesters((current) => ({ ...current, [semesterId]: false }));
   }
 
   function renderDaySlots(day: typeof timetableDays[number]): ReactNode[] {
     const cells: ReactNode[] = [];
+    const columns = columnsFor(day.weekday);
     for (let index = 0; index < columns.length; index += 1) {
       const column = columns[index];
       if (column.kind === "break") {
@@ -1152,44 +1101,18 @@ function TimetableView({
         {editing ? <div className="timetable-edit-group">
           {slotEditor(hour, span, hourDescription)}
           {span > 1 && <button type="button" className="text-link" aria-label={`Split ${day.label}, ${hourDescription}`} onClick={() => setSplitGroup(group)}>Split</button>}
-        </div> : subject ? <div className={`timetable-subject-chip ${subject.archived ? "archived" : ""}`}><strong>{subject.code.trim() || subject.name}</strong>{span > 1 && <small>{span} periods</small>}{subject.attendanceApplicable === false && <small>No attendance</small>}</div> : <div className="timetable-free-slot">Free period</div>}
+        </div> : subject ? <div className={`timetable-subject-chip ${subject.archived ? "archived" : ""}`}><strong>{subject.code.trim() || subject.name}</strong>{varyingBreaks && <small>Hour {hour}{span > 1 ? `–${hour + span - 1}` : ""}</small>}{span > 1 && <small>{span} periods</small>}{subject.attendanceApplicable === false && <small>No attendance</small>}</div> : <div className="timetable-free-slot">Free period</div>}
       </td>);
       index += span - 1;
     }
+    if (columns.length < totalColumns) cells.push(<td key="padding" colSpan={totalColumns - columns.length}/>);
     return cells;
   }
 
   return <div className="timetable-view-stack">
-    {timetableProfile && <section className="card college-timetable-card">
-      <div className="college-timetable-heading">
-        <div><h2>TIMETABLE</h2></div>
-        <div className="college-timetable-actions">
-          <button className="button button-quiet" onClick={() => {
-            const id = refreshSequence.current + 1;
-            refreshSequence.current = id;
-            setCollegeRefresh({ id, profileKey });
-          }} disabled={collegePdf.status === "loading"} aria-label="Refresh official college timetable"><Icon name="refresh"/>{collegePdf.status === "loading" && collegePdf.message.includes("Refreshing") ? "Refreshing…" : "Refresh"}</button>
-        </div>
-      </div>
-      {collegePdf.status === "ready" ? <>
-        <div className="college-timetable-pages" role="group" aria-label={`Complete official timetable PDF pages for ${timetableProfile.department}, semester ${collegeSemester}`}>
-          {collegePdf.images.map((image, index) => <figure className="college-timetable-page" key={`${profileKey}-page-${index + 1}`}>
-            <a href={image} target="_blank" rel="noopener noreferrer" aria-label={`Open timetable page ${index + 1} at full size in a new tab`}>
-              <img src={image} alt={`Official SVCE timetable, page ${index + 1} of ${collegePdf.images.length}`} loading={index === 0 ? "eager" : "lazy"}/>
-            </a>
-            <figcaption>Page {index + 1} of {collegePdf.images.length} · Select image for full size</figcaption>
-          </figure>)}
-        </div>
-        <p className="college-timetable-note"><Icon name="check-circle"/>{collegePdf.message}</p>
-      </> : <div className={`college-timetable-message ${collegePdf.status}`} role="status">
-        {collegePdf.status === "loading" && <Icon name="refresh"/>}
-        {collegePdf.status === "unavailable" && <Icon name="alert"/>}
-        <span>{collegePdf.message}</span>
-      </div>}
-    </section>}
     <section className="card timetable-card">
     <div className="timetable-heading">
-      <div><h2>Weekly class timetable</h2><p>{breaks.length ? `${semesterName}: ${breaks[0].label} after Hour ${breaks[0].afterHour} and ${breaks[1].label.toLowerCase()} after Hour ${breaks[1].afterHour}.` : `${semesterName}: no default break structure is set.`} Seven hours a day, Monday to Friday.</p></div>
+      <div><h2>Weekly class timetable</h2><p>{varyingBreaks ? `${semesterName}: break times vary by day.` : breaks.length ? breaks.map(pause => `${pause.label} after Hour ${pause.afterHour}`).join(" · ") : semesterName} Monday to Friday.</p></div>
       <div className="timetable-actions">
         {editing ? <>
           <button className="button button-quiet" onClick={cancelEditing}>Cancel</button>
@@ -1197,12 +1120,21 @@ function TimetableView({
         </> : <button className="button button-quiet" onClick={beginEditing}><Icon name="edit"/>Edit timetable</button>}
       </div>
     </div>
-    <div className="timetable-manual-callout" role="note"><Icon name="calendar"/><div><strong>{activeEntries.length ? "Keep your Attendly timetable up to date" : "Fill this timetable manually"}</strong><p>The college PDF is only a reference and does not fill this schedule automatically. Whole-day attendance skips free periods and timetable-only subjects.</p></div></div>
+    {semesterAcademicProfile?.timetableReviewed === false && <div className="timetable-empty-subjects"><span>Review the imported timetable before whole-day marking.</span><button className="button button-primary" onClick={beginEditing}>Review timetable</button></div>}
+    <div className="timetable-manual-callout" role="note"><Icon name="calendar"/><div><strong>{activeEntries.length ? "Keep your Attendly timetable up to date" : "Fill this timetable manually"}</strong><p>{template ? "Subjects and timetable are prefilled from the college schedule for new semesters. Please verify subjects, lab batches and breaks against your official timetable and correct any errors before marking attendance. Whole-day attendance skips free and timetable-only periods." : "No matching built-in timetable is available. Add subjects and fill your timetable manually."}</p></div></div>
+    {template && !activeEntries.length && <div className="timetable-empty-subjects"><label className="field-label">Batch<select value={importBatch} onChange={event => setImportBatch(event.target.value as "1" | "2" | "")}><option value="">Choose batch</option><option value="1">1st batch</option><option value="2">2nd batch</option></select></label><button className="button button-primary" disabled={!importBatch} onClick={() => { if (importBatch) { onImport(Number(importBatch) as 1 | 2); setDrafts(current => { const next = { ...current }; delete next[semesterId]; return next; }); setEditingSemesters(current => ({ ...current, [semesterId]: false })); } }}>Use college timetable</button></div>}
+    {template && template.warnings.length > 0 && <details className="timetable-manual-callout"><summary>Items to verify against the official timetable</summary><ul>{template.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
     {!activeSubjects.length && <div className="timetable-empty-subjects"><span>Add subjects before filling out your weekly schedule.</span><button className="text-link" onClick={onAddSubject}><Icon name="plus"/>Add a subject</button></div>}
+    {editing && semesterAcademicProfile && <details className="timetable-manual-callout"><summary>Edit lunch and break positions</summary><div className="signup-profile-grid">{timetableDays.map(day => <div key={day.weekday}><strong>{day.label}</strong>{(["Lunch", "Break"] as const).map(label => <label className="field-label" key={label}>{label}<select value={(customBreaks[day.weekday] ?? template?.dayBreaks?.[day.weekday] ?? breaks).find(pause => pause.label === label)?.afterHour ?? 0} onChange={event => {
+      const afterHour = Number(event.target.value);
+      const pauses = (customBreaks[day.weekday] ?? template?.dayBreaks?.[day.weekday] ?? breaks).filter(pause => pause.label !== label);
+      if (afterHour) pauses.push({ label, afterHour });
+      setBreakDrafts(current => ({ ...current, [semesterId]: { ...customBreaks, [day.weekday]: pauses.sort((a, b) => a.afterHour - b.afterHour) } }));
+    }}><option value={0}>None</option>{Array.from({ length: hourCount - 1 }, (_, index) => <option key={index + 1} value={index + 1}>After hour {index + 1}</option>)}</select></label>)}</div>)}</div></details>}
     <div className="timetable-scroll" tabIndex={0} aria-label="Weekly timetable. Scroll horizontally to view all hours and breaks.">
       <table className="timetable-table">
-        <colgroup><col className="timetable-day-column"/>{columns.map((column, index) => <col className={column.kind === "break" ? "timetable-break-column" : "timetable-hour-slot-column"} key={`${column.kind}-${index}`}/>)}</colgroup>
-        <thead><tr><th className="timetable-day-heading" scope="col">Day</th>{columns.map((column, index) => <th className={column.kind === "break" ? `timetable-break-heading ${column.label.toLowerCase()}` : "timetable-hour-heading"} scope="col" key={`${column.kind}-${index}`}>{column.kind === "hour" ? <>Hour <span>{column.hour}</span></> : column.label}</th>)}</tr></thead>
+        <colgroup><col className="timetable-day-column"/>{Array.from({length: totalColumns}, (_, index) => <col className={!varyingBreaks && columns[index]?.kind === "break" ? "timetable-break-column" : "timetable-hour-slot-column"} key={index}/>)}</colgroup>
+        <thead><tr><th className="timetable-day-heading" scope="col">Day</th>{varyingBreaks ? <th colSpan={totalColumns}>Daily periods and breaks</th> : columns.map((column, index) => <th className={column.kind === "break" ? `timetable-break-heading ${column.label.toLowerCase()}` : "timetable-hour-heading"} scope="col" key={`${column.kind}-${index}`}>{column.kind === "hour" ? <>Hour <span>{column.hour}</span></> : column.label}</th>)}</tr></thead>
         <tbody>{timetableDays.map((day) => <tr key={day.weekday}>
           <th className="timetable-day-label" scope="row">{day.label}</th>
           {renderDaySlots(day)}
@@ -1644,20 +1576,9 @@ function SemesterModal({ defaultAcademicProfile, onClose, onSave }: {
   const [studyYear, setStudyYear] = useState("");
   const [semesterNumber, setSemesterNumber] = useState("");
   const [section, setSection] = useState(defaultAcademicProfile?.sectionCode ?? "none");
+  const [batchNumber, setBatchNumber] = useState(defaultAcademicProfile?.batchNumber?.toString() ?? "");
   const [error, setError] = useState("");
   const modalRef = useModalFocus(onClose);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/svce-timetable?mode=options", { signal: controller.signal, cache: "no-store" })
-      .then((response) => response.json())
-      .then((result: { options?: SvceTimetableOptions }) => {
-        if (controller.signal.aborted || !result.options?.departments?.length || !result.options.academicYears?.length || !result.options.years?.length || !result.options.sections?.length) return;
-        setAcademicOptions(result.options);
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, []);
 
   const departmentOptions = withCurrentOption(academicOptions.departments, department, defaultAcademicProfile?.department ?? "Previously selected department");
   const academicYearOptions = withCurrentOption(academicOptions.academicYears, academicYear, defaultAcademicProfile?.academicYear ?? "Previously selected academic year");
@@ -1671,7 +1592,7 @@ function SemesterModal({ defaultAcademicProfile, onClose, onSave }: {
     const selectedSection = sectionOptions.find((option) => option.value === section);
     const yearNumber = Number(studyYear);
     const semesterValue = Number(semesterNumber);
-    if (!selectedDepartment || !selectedAcademicYear || !selectedSection || !Number.isInteger(yearNumber) || !Number.isInteger(semesterValue) || Math.ceil(semesterValue / 2) !== yearNumber) {
+    if (!["1", "2"].includes(batchNumber) || !selectedDepartment || !selectedAcademicYear || !selectedSection || !Number.isInteger(yearNumber) || !Number.isInteger(semesterValue) || Math.ceil(semesterValue / 2) !== yearNumber) {
       setError("Complete the department, section, year, semester, and academic year details.");
       return;
     }
@@ -1691,6 +1612,7 @@ function SemesterModal({ defaultAcademicProfile, onClose, onSave }: {
         academicYear: selectedAcademicYear.label,
         academicYearCode: selectedAcademicYear.value,
         collegeTimetableUrl: null,
+        batchNumber: Number(batchNumber) as 1 | 2,
       },
     });
   }
@@ -1700,6 +1622,7 @@ function SemesterModal({ defaultAcademicProfile, onClose, onSave }: {
       <form className="modal-form" onSubmit={submit}>
         <label className="field-label">Semester name<input autoFocus required maxLength={60} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Semester 06"/></label>
         <div className="signup-profile-grid">
+          <label className="field-label">Batch<select required value={batchNumber} onChange={event => setBatchNumber(event.target.value)}><option value="">Choose batch</option><option value="1">1st batch</option><option value="2">2nd batch</option></select></label>
           <label className="field-label signup-department-field">Department
             <select required value={department} onChange={(event) => setDepartment(event.target.value)}>
               <option value="">Choose department</option>{departmentOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}

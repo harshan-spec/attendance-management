@@ -53,7 +53,7 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
   const [studyYear, setStudyYear] = useState("");
   const [semester, setSemester] = useState("");
   const [section, setSection] = useState("none");
-  const [collegeTimetableUrl, setCollegeTimetableUrl] = useState<string | null>(null);
+
 
   useEffect(() => {
     if (mode !== "login") return;
@@ -91,37 +91,6 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
       if (mode === "login") setError("That email confirmation link is invalid or expired. Open the latest verification email, or try signing in if your email is already verified.");
     }
   }, [mode]);
-
-  useEffect(() => {
-    if (mode !== "signup") return;
-    const controller = new AbortController();
-    fetch("/api/svce-timetable?mode=options", { signal: controller.signal })
-      .then((response) => response.json())
-      .then((result: { options?: SvceTimetableOptions; currentAcademicYear?: string }) => {
-        if (controller.signal.aborted || !result.options?.academicYears?.length) return;
-        setAcademicOptions(result.options);
-        setAcademicYear(result.currentAcademicYear || result.options.academicYears.at(-1)?.value || "");
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [mode]);
-
-  useEffect(() => {
-    setCollegeTimetableUrl(null);
-    if (mode !== "signup" || signupStep !== 2 || !department || !academicYear || !studyYear || !semester) return;
-    const controller = new AbortController();
-    const params = new URLSearchParams({ department, academicYear, studyYear, semester, section });
-    fetch(`/api/svce-timetable?${params.toString()}`, { signal: controller.signal })
-      .then((response) => response.json())
-      .then((result: { found?: boolean; pdfUrl?: string }) => {
-        if (controller.signal.aborted) return;
-        setCollegeTimetableUrl(result.found && typeof result.pdfUrl === "string" ? result.pdfUrl : null);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setCollegeTimetableUrl(null);
-      });
-    return () => controller.abort();
-  }, [mode, signupStep, department, academicYear, studyYear, semester, section]);
 
   useEffect(() => {
     if (!resendCoolingDown) return;
@@ -221,7 +190,8 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
           semester: semesterNumber,
           academicYear: selectedAcademicYear.label,
           academicYearCode: selectedAcademicYear.value,
-          collegeTimetableUrl,
+          collegeTimetableUrl: null,
+          batchNumber: Number(batchNumber) as 1 | 2,
         };
         const signupName = name.trim();
         const signupEmail = email.trim().toLowerCase();

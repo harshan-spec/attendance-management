@@ -45,8 +45,11 @@ function isAcademicProfile(value: unknown): value is StudentAcademicProfile {
       !Number.isInteger(value.semester) || (value.semester as number) < 1 || (value.semester as number) > 8 ||
       Math.ceil((value.semester as number) / 2) !== value.studyYear ||
       typeof value.academicYear !== "string" || !value.academicYear.trim() || value.academicYear.length > 40 ||
-      typeof value.academicYearCode !== "string" || !value.academicYearCode.trim() || value.academicYearCode.length > 40) return false;
+      typeof value.academicYearCode !== "string" || !value.academicYearCode.trim() || value.academicYearCode.length > 40 || (value.batchNumber !== undefined && value.batchNumber !== 1 && value.batchNumber !== 2)) return false;
 
+  if (value.timetableReviewed !== undefined && typeof value.timetableReviewed !== "boolean") return false;
+  if (value.timetableBreaks !== undefined && (!isObject(value.timetableBreaks) || !Object.entries(value.timetableBreaks).every(([day, pauses]) =>
+    /^[1-5]$/.test(day) && Array.isArray(pauses) && pauses.length <= 2 && pauses.every(pause => isObject(pause) && Number.isInteger(pause.afterHour) && (pause.afterHour as number) >= 1 && (pause.afterHour as number) <= 8 && (pause.label === "Lunch" || pause.label === "Break"))))) return false;
   if (value.collegeTimetableUrl === null) return true;
   if (typeof value.collegeTimetableUrl !== "string" || value.collegeTimetableUrl.length > 2048) return false;
   try {
@@ -60,7 +63,7 @@ function isAcademicProfile(value: unknown): value is StudentAcademicProfile {
 function isWorkspace(value: unknown): value is WorkspaceData {
   if (!isObject(value) || !Array.isArray(value.semesters) || !Array.isArray(value.subjects) ||
       !Array.isArray(value.records) || !Array.isArray(value.timetable) || !isObject(value.settings)) return false;
-  if (value.semesters.length > 24 || value.subjects.length > 120 || value.records.length > 10000 || value.timetable.length > 840) return false;
+  if (value.semesters.length > 24 || value.subjects.length > 120 || value.records.length > 10000 || value.timetable.length > 960) return false;
 
   const semesters = new Map<string, JsonObject>();
   for (const semester of value.semesters) {
@@ -100,7 +103,7 @@ function isWorkspace(value: unknown): value is WorkspaceData {
   for (const entry of value.timetable) {
     if (!isObject(entry) || !isUuid(entry.semesterId) || !semesters.has(entry.semesterId) || !isUuid(entry.subjectId) ||
         subjects.get(entry.subjectId) !== entry.semesterId || !Number.isInteger(entry.weekday) || (entry.weekday as number) < 1 || (entry.weekday as number) > 5 ||
-        !Number.isInteger(entry.hour) || (entry.hour as number) < 1 || (entry.hour as number) > 7) return false;
+        !Number.isInteger(entry.hour) || (entry.hour as number) < 1 || (entry.hour as number) > 8) return false;
     const slot = `${entry.semesterId}:${entry.weekday}:${entry.hour}`;
     if (timetableSlots.has(slot)) return false;
     timetableSlots.add(slot);

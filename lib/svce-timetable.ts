@@ -20,6 +20,9 @@ export interface StudentAcademicProfile {
   academicYear: string;
   academicYearCode: string;
   collegeTimetableUrl: string | null;
+  batchNumber?: 1 | 2;
+  timetableReviewed?: boolean;
+  timetableBreaks?: Record<number, { afterHour: number; label: "Lunch" | "Break" }[]>;
 }
 
 export const SVCE_FALLBACK_OPTIONS: SvceTimetableOptions = {
@@ -57,7 +60,6 @@ export const SVCE_FALLBACK_OPTIONS: SvceTimetableOptions = {
     { value: "D", label: "D" },
     { value: "E", label: "E" },
     { value: "F", label: "F" },
-    { value: "PG", label: "PG" },
   ],
 };
 

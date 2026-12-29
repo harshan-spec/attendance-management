@@ -91,7 +91,7 @@ function mapSupabaseUser(user: User): AttendlyUser {
         timetableUrl = null;
       }
     }
-    if (profileFieldsPresent) academicProfile = { ...profile as StudentAcademicProfile, collegeTimetableUrl: timetableUrl };
+    if (profileFieldsPresent) academicProfile = { ...profile as StudentAcademicProfile, collegeTimetableUrl: timetableUrl, batchNumber: user.user_metadata?.batch_number === 2 ? 2 : user.user_metadata?.batch_number === 1 ? 1 : undefined };
   }
   return {
     id: user.id,
