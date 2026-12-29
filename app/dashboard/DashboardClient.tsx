@@ -1151,8 +1151,10 @@ function TimetableView({
       {collegePdf.status === "ready" ? <>
         <div className="college-timetable-pages" role="group" aria-label={`Complete official timetable PDF pages for ${timetableProfile.department}, semester ${collegeSemester}`}>
           {collegePdf.images.map((image, index) => <figure className="college-timetable-page" key={`${profileKey}-page-${index + 1}`}>
-            <img src={image} alt={`Official SVCE timetable, page ${index + 1} of ${collegePdf.images.length}. Full page shown without cropping.`} loading={index === 0 ? "eager" : "lazy"}/>
-            <figcaption>Page {index + 1} of {collegePdf.images.length}</figcaption>
+            <a href={image} target="_blank" rel="noopener noreferrer" aria-label={`Open timetable page ${index + 1} at full size in a new tab`}>
+              <img src={image} alt={`Official SVCE timetable, page ${index + 1} of ${collegePdf.images.length}`} loading={index === 0 ? "eager" : "lazy"}/>
+            </a>
+            <figcaption>Page {index + 1} of {collegePdf.images.length} · Select image for full size</figcaption>
           </figure>)}
         </div>
         <p className="college-timetable-note"><Icon name="check-circle"/>{collegePdf.message}</p>

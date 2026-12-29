@@ -395,7 +395,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* Separate weekly timetable with hours laid out from left to right */
 .timetable-card { overflow: hidden; padding: 20px; }
-.timetable-view-stack { display: grid; gap: 14px; }
+.timetable-view-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .college-timetable-card { overflow: hidden; padding: 18px; }
 .college-timetable-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; }
 .college-timetable-heading h2 { margin: 5px 0 0; color: var(--ink); font-size: 15px; font-weight: 670; }
@@ -403,9 +403,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .college-timetable-eyebrow { color: #628b78; font-size: 9px; font-weight: 760; letter-spacing: .12em; }
 .college-timetable-heading .button { flex: 0 0 auto; }
 .college-timetable-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.college-timetable-pages { display: grid; gap: 12px; }
-.college-timetable-page { overflow: hidden; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-.college-timetable-page img { display: block; width: 100%; height: auto; }
+.college-timetable-pages { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; }
+.college-timetable-page { width: fit-content; max-width: 100%; overflow: hidden; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.college-timetable-page a { display: block; cursor: zoom-in; }
+.college-timetable-page a:focus-visible { outline: 3px solid #4f8f78; outline-offset: -3px; }
+.college-timetable-page img { display: block; width: auto; height: auto; max-width: 100%; max-height: 65vh; max-height: 65svh; }
 .college-timetable-page figcaption { padding: 7px 10px; color: var(--muted); background: var(--panel-soft); font-size: 10px; text-align: right; }
 .college-timetable-note { display: flex; align-items: center; gap: 7px; margin: 10px 2px 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
 .college-timetable-note svg { width: 14px; height: 14px; flex: 0 0 14px; color: #5d9877; }
