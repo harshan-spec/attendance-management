@@ -469,12 +469,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* Planner, reports, semester, and settings */
 .planner-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; }
 .planner-controls { padding: 21px; }
-.planner-scope-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 14px; margin-top: 18px; }
-.planner-mode-field { display: grid; gap: 7px; color: var(--muted); font-size: 11px; font-weight: 640; }
-.planner-scope-switch { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-soft); }
-.planner-scope-switch .button { min-height: 35px; }
-.planner-scope-switch .button:disabled { cursor: not-allowed; opacity: .55; }
-.planner-subject-field { width: min(300px, 100%); min-width: 210px; }
+.planner-subject-field { width: min(360px, 100%); margin-top: 16px; }
+.planner-controls .field-label, .leave-planner .field-label { color: var(--ink); }
 .planner-control-row { display: grid; grid-template-columns: minmax(0,1fr) repeat(2, minmax(175px,230px)); align-items: stretch; gap: 14px; margin-top: 16px; }
 .planner-upcoming-field { align-self: start; }
 .planner-upcoming-field input { width: 100%; }
@@ -989,6 +985,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .leave-date-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--panel-soft); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .leave-date-item strong, .leave-date-item small { display: block; overflow-wrap: anywhere; }
 .leave-date-item small { margin-top: 4px; color: var(--muted); }
-.leave-results { margin: 16px 0; }
+.date-projections { display: grid; gap: 10px; margin-top: 14px; container-type: inline-size; }
+.subject-projection { display: grid; grid-template-columns: 1.6fr 0.8fr 1fr 1fr 1.4fr; align-items: end; gap: 12px; padding: 14px; background: var(--panel-soft); border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+.subject-projection h3 { margin: 0; font-size: 14px; }
+.subject-projection small { display: block; color: var(--muted); font-size: 12px; }
+.subject-projection strong { display: block; margin-top: 4px; font-size: 18px; font-variant-numeric: tabular-nums; }
+.subject-projection .below-target { color: var(--red); }
+@container (max-width: 720px) {
+  .subject-projection { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .subject-projection > :first-child { grid-column: 1 / -1; }
+}
 .leave-planner .planner-empty .text-link { display: inline-flex; margin-left: 10px; }
 @media (max-width: 480px) { .leave-planner { padding: 14px; } .leave-date-form .field-label { max-width: none; } .leave-date-form .button { width: 100%; } }

@@ -41,6 +41,8 @@ export function calculateInternal(type: SubjectType, marks: InternalMarks = {}) 
     maximum = 60;
     passMark = 30;
   }
+  // Discard floating-point noise at exact pass boundaries, keeping sub-cent precision.
+  score = Number(score.toFixed(10));
   const complete = keys.every((key) => typeof marks[key] === "number" || marks[key] === null);
   return { score, maximum, percentage: score / maximum * 100, passMark, complete, entered, totalInputs: keys.length, passed: complete ? score >= passMark : null };
 }

@@ -161,3 +161,71 @@ test("login redirects stay inside Attendly, including backslash URL variants", (
   }
   assert.equal(safeLoginRedirect("/dashboard?view=planner#forecast", origin), "/dashboard?view=planner#forecast");
 });
+import { calculateInternal, validateInternalMarks } from "../lib/internal-marks.ts";
+import { readFileSync } from "node:fs";
+
+test("exact internal pass marks count as passing without rounding up lower grades", () => {
+  for (const [type, marks, boundary] of [
+    ["theory-practices", {cat1:24,cat2:24,cat3:24,assignment1:34,assignment2:34,assignment3:34}, 27],
+    ["theory", {cat1:28.75,cat2:28.75,cat3:28.75,assignment1:28.75,assignment2:28.75,assignment3:28.75}, 23],
+    ["laboratory", {cat1:30,cat2:30,cat3:30,model:30}, 30],
+  ]) {
+    const result = calculateInternal(type, marks);
+    assert.equal(result.score, boundary);
+    assert.equal(result.passed, true);
+    assert.equal(calculateInternal(type, {...marks, cat1:marks.cat1-0.01}).passed, false);
+    assert.equal(calculateInternal(type, {...marks, cat1:undefined}).passed, null);
+    assert.equal(validateInternalMarks(type, {...marks, cat1:51}), false);
+  }
+});
+
+test("leave counts each date once, excludes elapsed dates and subtracts recorded lab hours", () => {
+  const schedule = [
+    {weekday:1,subjectId:"lab",hour:1}, {weekday:1,subjectId:"lab",hour:2},
+    {weekday:2,subjectId:"math",hour:8},
+  ];
+  const records = [
+    {date:"2027-01-04",subjectId:"lab",periods:1,attended:1},
+    {date:"2027-01-03",subjectId:"math",periods:4,attended:3},
+  ];
+  const plan = attendance.getDateProjection("2027-01-04", ["2027-01-11","2027-01-03","2027-01-04","2027-01-10","2027-01-04"], schedule, records);
+  assert.deepEqual(plan.days.map(day => day.remaining), [1,0,2]);
+  assert.equal(plan.selectedPeriods.get("lab"), 3);
+  assert.equal(plan.otherPeriods.get("math"), 1);
+  const lab = attendance.projectSubjectDates(attendance.getSubjectTotals(records,"lab"),plan.selectedPeriods.get("lab"),plan.otherPeriods.get("lab"));
+  assert.deepEqual(lab, {attend:100, miss:25, attendOtherDays:25});
+  assert.deepEqual(attendance.projectSubjectDates(attendance.getTotals([]),0,0), {attend:null, miss:null, attendOtherDays:null});
+  assert.deepEqual(attendance.projectSubjectDates(attendance.getTotals(records),2,3), {attend:6/7*100, miss:4/7*100, attendOtherDays:70});
+});
+
+test("working-day estimates match daily counts across weekends, year changes and leap days", () => {
+  const schedule = [1,2,3,4,5].map(weekday => ({weekday, subjectId:"a", hour:1}));
+  for (let start=0; start<7; start++) {
+    const day = new Date(2027,11,25+start,12);
+    const today = attendance.dateKey(day);
+    let count = 0;
+    for (let offset=0; offset<100; offset++,day.setDate(day.getDate()+1)) {
+      const missed = Number(day.getDay() >= 1 && day.getDay() <= 5);
+      const plan = attendance.getDateProjection(today,[attendance.dateKey(day)],schedule,[]);
+      assert.equal(plan.otherPeriods.get("a"),count);
+      assert.equal(plan.selectedPeriods.get("a") ?? 0,missed);
+      count += missed;
+    }
+  }
+});
+
+test("bundled schedules have two consistent Monday-Friday batches and known subject codes", () => {
+  const templates = JSON.parse(readFileSync(new URL("../lib/college-timetable-data.json", import.meta.url)));
+  assert.ok(Object.keys(templates).length);
+  for (const [key, template] of Object.entries(templates)) {
+    assert.equal(template.batches.length,2,key);
+    for (const week of template.batches) {
+      assert.equal(week.length,5,key);
+      for (const day of week) {
+        assert.equal(day.length,template.batches[0][0].length,key);
+        assert.ok(day.length > 0 && day.length <= 8,key);
+        for (const code of day) if (code) assert.ok(template.subjects[code]?.trim(),key);
+      }
+    }
+  }
+});

@@ -2,6 +2,7 @@ import type {
   AttendanceHealth,
   AttendanceRecord,
   AttendanceTotals,
+  TimetableEntry,
 } from "@/lib/types";
 
 export function getTotals(records: AttendanceRecord[]): AttendanceTotals {
@@ -125,4 +126,76 @@ export function getSubjectTotals(
   subjectId: string,
 ): AttendanceTotals {
   return getTotals(records.filter((record) => record.subjectId === subjectId));
+}
+
+/** Schedule and records must belong to the active attendance-applicable subjects. */
+export function getDateProjection(
+  today: string,
+  selectedDates: string[],
+  schedule: TimetableEntry[],
+  records: AttendanceRecord[],
+) {
+  const dates = [...new Set(selectedDates.filter(date => date >= today))].sort();
+  const lastDate = dates.at(-1);
+  const weeklyCounts = new Map<number, Map<string, number>>();
+  for (const entry of schedule) {
+    const weekdayCounts = weeklyCounts.get(entry.weekday) ?? new Map<string, number>();
+    weekdayCounts.set(entry.subjectId, (weekdayCounts.get(entry.subjectId) ?? 0) + 1);
+    weeklyCounts.set(entry.weekday, weekdayCounts);
+  }
+  const recordedByDate = new Map<string, Map<string, number>>();
+  for (const record of records) {
+    if (!lastDate || record.date < today || record.date > lastDate) continue;
+    const dateCounts = recordedByDate.get(record.date) ?? new Map<string, number>();
+    dateCounts.set(record.subjectId, (dateCounts.get(record.subjectId) ?? 0) + record.periods);
+    recordedByDate.set(record.date, dateCounts);
+  }
+  const days = dates.map(date => {
+    const counts = new Map(weeklyCounts.get(localDate(date).getDay()));
+    const recorded = recordedByDate.get(date);
+    const scheduled = [...counts.values()].reduce((total, count) => total + count, 0);
+    for (const [subjectId, count] of counts) {
+      counts.set(subjectId, Math.max(0, count - (recorded?.get(subjectId) ?? 0)));
+    }
+    return { date, counts, scheduled, remaining: [...counts.values()].reduce((total, count) => total + count, 0) };
+  });
+  const selectedPeriods = new Map<string, number>();
+  for (const day of days) {
+    for (const [subjectId, periods] of day.counts) selectedPeriods.set(subjectId, (selectedPeriods.get(subjectId) ?? 0) + periods);
+  }
+  const otherPeriods = new Map<string, number>();
+  if (lastDate) {
+    // Count recurring weekdays by complete weeks and the remaining days.
+    // This also keeps long-range plans fast without iterating over every date.
+    const dayCount = Math.round((Date.parse(lastDate) - Date.parse(today)) / 86_400_000) + 1;
+    const fullWeeks = Math.floor(dayCount / 7);
+    const remainder = dayCount % 7;
+    const firstWeekday = localDate(today).getDay();
+    for (const [weekday, counts] of weeklyCounts) {
+      const occurrences = fullWeeks + ((weekday - firstWeekday + 7) % 7 < remainder ? 1 : 0);
+      for (const [subjectId, periods] of counts) {
+        otherPeriods.set(subjectId, (otherPeriods.get(subjectId) ?? 0) + periods * occurrences);
+      }
+    }
+    for (const [date, counts] of recordedByDate) {
+      const scheduled = weeklyCounts.get(localDate(date).getDay());
+      for (const [subjectId, count] of counts) {
+        const alreadyCounted = Math.min(count, scheduled?.get(subjectId) ?? 0);
+        otherPeriods.set(subjectId, (otherPeriods.get(subjectId) ?? 0) - alreadyCounted);
+      }
+    }
+    for (const [subjectId, periods] of selectedPeriods) {
+      otherPeriods.set(subjectId, Math.max(0, (otherPeriods.get(subjectId) ?? 0) - periods));
+    }
+  }
+  return { days, selectedPeriods, otherPeriods };
+}
+
+export function projectSubjectDates(totals: AttendanceTotals, selected: number, other: number) {
+  const conducted = totals.conducted + selected + other;
+  return {
+    attend: afterAttending(totals, selected),
+    miss: afterMissing(totals, selected),
+    attendOtherDays: conducted ? (totals.attended + other) / conducted * 100 : null,
+  };
 }

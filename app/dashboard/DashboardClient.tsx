@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useAttendlyAuth } from "@/lib/auth-context";
-import { afterAttending, afterMissing, classesNeeded, classesToAttendWithinUpcoming, dateKey, formatDate, formatDay, formatPercentage, getHealth, getRecordStatus, getSubjectTotals, getTotals, localDate } from "@/lib/attendance";
+import { afterAttending, afterMissing, classesNeeded, classesToAttendWithinUpcoming, dateKey, formatDate, formatDay, formatPercentage, getHealth, getDateProjection, projectSubjectDates, getRecordStatus, getSubjectTotals, getTotals, localDate } from "@/lib/attendance";
 import { createSampleWorkspace } from "@/lib/sample-data";
 import type { AttendanceRecord, Semester, Subject, TimetableEntry, WorkspaceData, WorkspaceSettings } from "@/lib/types";
 import { getStudyYearLabel, SVCE_FALLBACK_OPTIONS, type CollegeSelectOption, type StudentAcademicProfile, type SvceTimetableOptions } from "@/lib/svce-timetable";
@@ -185,17 +185,20 @@ export function DashboardClient() {
       return;
     }
 
+    const revision = ++saveRevisionRef.current;
     const serialized = JSON.stringify(data);
     if (lastSavedWorkspaceRef.current.userId === userId && lastSavedWorkspaceRef.current.serialized === serialized) {
       setSaveStatus("saved");
       return;
     }
 
-    const revision = ++saveRevisionRef.current;
+    setSaveStatus("saving");
     const timer = window.setTimeout(async () => {
       const persist = async () => {
         if (revision !== saveRevisionRef.current) return;
-        setSaveStatus("saving");
+        // Undo can restore the previous snapshot while this write is in flight.
+        // It must queue a compensating save even if it matches the old snapshot.
+        lastSavedWorkspaceRef.current = { userId, serialized: "" };
         const response = await fetch("/api/workspace", {
           method: "PUT",
           signal: AbortSignal.timeout(15_000),
@@ -641,7 +644,7 @@ export function DashboardClient() {
           {view === "calendar" && <CalendarView subjects={attendanceSubjects} records={semesterRecords} onAdd={(date) => openAttendance(undefined, date)} onWholeDay={openWholeDayAttendance} />}
           {view === "timetable" && activeSemester && <TimetableView semesterId={activeSemester.id} semesterName={activeSemester.name} academicProfile={user.academicProfile} semesterAcademicProfile={activeSemester.academicProfile} subjects={semesterSubjects} timetable={data.timetable} onSave={saveTimetable} onImport={importCollegeTemplate} onAddSubject={() => setDialog({ kind: "subject" })} />}
           {view === "internals" && <InternalMarksView subjects={currentSubjects} onChange={updateInternalMark} onAddSubject={() => setDialog({ kind: "subject" })} />}
-          {view === "planner" && <><LeavePlanner key={activeSemester?.id ?? ""} semesterId={activeSemester?.id ?? ""} subjects={currentSubjects} records={activeRecords} timetable={data.timetable} overallTarget={data.settings.overallTarget} needsReview={activeSemester?.academicProfile?.timetableReviewed === false} onTimetable={() => setView("timetable")} /><PlannerView subjects={currentSubjects} records={activeRecords} overallTarget={data.settings.overallTarget} /></>}
+          {view === "planner" && <><AttendancePlanner key={activeSemester?.id ?? ""} semesterId={activeSemester?.id ?? ""} subjects={currentSubjects} records={activeRecords} timetable={data.timetable} needsReview={activeSemester?.academicProfile?.timetableReviewed === false} onTimetable={() => setView("timetable")} /><PlannerView key={`attendance-${activeSemester?.id}`} subjects={currentSubjects} records={activeRecords} /></>}
           {view === "reports" && <ReportsView subjects={currentSubjects} records={activeRecords} totals={totals} target={data.settings.overallTarget} subjectId={selectedReportSubjectId} onSubjectChange={setReportSubjectId} onExport={() => exportCsv(selectedReportSubjectId)} />}
           {view === "semesters" && <SemestersView semesters={data.semesters} activeSemesterId={activeSemester?.id ?? ""} onActivate={setActiveSemester} onArchive={(semester) => setDialog({ kind: "archive-semester", semester })} onCreate={() => setDialog({ kind: "semester" })} />}
           {view === "settings" && <SettingsView settings={data.settings} preview={user.isPreview} onSave={saveSettings} onDeleteAccount={() => setDialog({ kind: "delete-account" })} />}
@@ -1152,7 +1155,6 @@ function TimetableView({
   </div>;
 }
 
-type PlannerScope = "overall" | "subject";
 type PlannerForecast = { upcoming: string; attending: string };
 const emptyPlannerForecast: PlannerForecast = { upcoming: "", attending: "" };
 
@@ -1168,26 +1170,18 @@ function normalizePlannerCount(value: string, maximum = Number.POSITIVE_INFINITY
   return Number.isFinite(parsed) ? String(Math.max(0, Math.min(maximum, Math.trunc(parsed)))) : "";
 }
 
-function PlannerView({ subjects, records, overallTarget }: {
-  subjects: Subject[]; records: AttendanceRecord[]; overallTarget: number;
+function PlannerView({ subjects, records }: {
+  subjects: Subject[]; records: AttendanceRecord[];
 }) {
-  const [scope, setScope] = useState<PlannerScope>("overall");
   const [selectedSubjectId, setSelectedSubjectId] = useState(subjects[0]?.id ?? "");
-  const [overallForecast, setOverallForecast] = useState<PlannerForecast>(emptyPlannerForecast);
   const [subjectForecasts, setSubjectForecasts] = useState<Record<string, PlannerForecast>>({});
   const selectedSubject = subjects.find((subject) => subject.id === selectedSubjectId) ?? subjects[0];
-  const activeForecast = scope === "overall"
-    ? overallForecast
-    : selectedSubject ? subjectForecasts[selectedSubject.id] ?? emptyPlannerForecast : emptyPlannerForecast;
+  const activeForecast = selectedSubject ? subjectForecasts[selectedSubject.id] ?? emptyPlannerForecast : emptyPlannerForecast;
   const futureClasses = parsePlannerCount(activeForecast.upcoming);
   const plannedAttendances = parsePlannerCount(activeForecast.attending);
-  const overallCurrent = getTotals(records);
-  const effectiveOverallTarget = Math.max(80, overallTarget);
-  const current = scope === "overall"
-    ? overallCurrent
-    : selectedSubject ? getSubjectTotals(records, selectedSubject.id) : getTotals([]);
-  const target = scope === "overall" ? Math.max(80, overallTarget) : Math.max(75, selectedSubject?.requiredAttendance ?? 75);
-  const targetName = scope === "overall" ? `${target}% overall` : `${target}% for ${selectedSubject?.name ?? "this subject"}`;
+  const current = selectedSubject ? getSubjectTotals(records, selectedSubject.id) : getTotals([]);
+  const target = Math.max(75, selectedSubject?.requiredAttendance ?? 75);
+  const targetName = `${target}% for ${selectedSubject?.name ?? "this subject"}`;
   const attendAllScenario = futureClasses === null ? null : afterAttending(current, futureClasses);
   const missAllScenario = futureClasses === null ? null : afterMissing(current, futureClasses);
   const neededInWindow = futureClasses === null ? null : classesToAttendWithinUpcoming(current, target, futureClasses);
@@ -1195,15 +1189,8 @@ function PlannerView({ subjects, records, overallTarget }: {
   const plannedProjection = futureClasses !== null && plannedAttendances !== null && current.conducted + futureClasses > 0
     ? ((current.attended + Math.min(plannedAttendances, futureClasses)) / (current.conducted + futureClasses)) * 100
     : null;
-  const overallPlanned = futureClasses !== null && plannedAttendances !== null && overallCurrent.conducted + futureClasses > 0
-    ? ((overallCurrent.attended + Math.min(plannedAttendances, futureClasses)) / (overallCurrent.conducted + futureClasses)) * 100
-    : null;
 
   function updateForecast(update: Partial<PlannerForecast>) {
-    if (scope === "overall") {
-      setOverallForecast((forecast) => ({ ...forecast, ...update }));
-      return;
-    }
     if (!selectedSubject) return;
     setSubjectForecasts((forecasts) => ({
       ...forecasts,
@@ -1253,21 +1240,15 @@ function PlannerView({ subjects, records, overallTarget }: {
 
   return <div className="planner-grid">
     <section className="card planner-controls">
-      <div className="card-heading"><div><h2>Plan your attendance</h2><p>Choose an overall or subject-wise forecast, then enter the periods you want to plan for.</p></div><span className="metric-icon"><Icon name="target"/></span></div>
-      <div className="planner-scope-row">
-        <div className="planner-mode-field"><span>Plan scope</span><div className="planner-scope-switch" role="group" aria-label="Attendance plan scope">
-          <button type="button" className={scope === "overall" ? "button button-primary" : "button button-quiet"} aria-pressed={scope === "overall"} onClick={() => setScope("overall")}>Overall</button>
-          <button type="button" className={scope === "subject" ? "button button-primary" : "button button-quiet"} aria-pressed={scope === "subject"} onClick={() => setScope("subject")} disabled={subjects.length === 0}>Subject-wise</button>
-        </div></div>
-        {scope === "subject" && <label className="field-label planner-subject-field">Subject
+      <div className="card-heading"><div><h2>Plan by subject</h2><p>Enter upcoming periods to see how many you need to attend.</p></div><span className="metric-icon"><Icon name="target"/></span></div>
+      {!selectedSubject ? <div className="planner-empty">Add a subject with attendance enabled to start planning.</div> : <>
+        <label className="field-label planner-subject-field">Subject
           <select value={selectedSubject?.id ?? ""} onChange={(event) => setSelectedSubjectId(event.target.value)}>
             {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
           </select>
-        </label>}
-      </div>
-      {scope === "subject" && !selectedSubject ? <div className="planner-empty">Add a subject before creating a subject-wise plan.</div> : <>
+        </label>
         <div className="planner-control-row">
-          <div className="planner-current"><span>Current {scope === "overall" ? "overall attendance" : "subject attendance"}</span><strong>{formatPercentage(current.percentage)}</strong><span>{current.attended} attended / {current.conducted} conducted periods</span></div>
+          <div className="planner-current"><span>Current subject attendance</span><strong>{formatPercentage(current.percentage)}</strong><span>{current.attended} attended / {current.conducted} conducted periods</span></div>
           <label className="field-label planner-upcoming-field">Upcoming periods
             <input type="number" min="0" placeholder="Enter a count" value={activeForecast.upcoming} onChange={(event) => updateUpcoming(event.target.value)}/>
             <small>Leave blank until you know how many periods to plan for.</small>
@@ -1280,101 +1261,31 @@ function PlannerView({ subjects, records, overallTarget }: {
       </>}
     </section>
 
-    {!(scope === "subject" && !selectedSubject) && <div className="planner-results">
-      <div className="card planner-result"><div className="overline">{futureClasses === null ? "ATTEND ALL UPCOMING" : `ATTEND ALL ${futureClasses}`}</div><strong>{futureClasses === null ? "—" : futureClasses === 0 ? "No periods" : formatPercentage(attendAllScenario)}</strong><p>{futureClasses === null ? "Enter a period count for this forecast." : scope === "overall" ? "Projected overall attendance if you attend every upcoming period." : `Projected ${selectedSubject?.name} attendance if you attend every upcoming period.`}</p></div>
-      <div className="card planner-result"><div className="overline">{futureClasses === null ? "MISS ALL UPCOMING" : `MISS ALL ${futureClasses}`}</div><strong>{futureClasses === null ? "—" : futureClasses === 0 ? "No periods" : formatPercentage(missAllScenario)}</strong><p>{futureClasses === null ? "Enter a period count for this forecast." : scope === "overall" ? "Projected overall attendance if you miss every upcoming period." : `Projected ${selectedSubject?.name} attendance if you miss every upcoming period.`}</p></div>
+    {selectedSubject && <div className="planner-results">
+      <div className="card planner-result"><div className="overline">{futureClasses === null ? "ATTEND ALL UPCOMING" : `ATTEND ALL ${futureClasses}`}</div><strong>{futureClasses === null ? "—" : futureClasses === 0 ? "No periods" : formatPercentage(attendAllScenario)}</strong><p>{futureClasses === null ? "Enter a period count for this forecast." : `Projected ${selectedSubject?.name} attendance if you attend every upcoming period.`}</p></div>
+      <div className="card planner-result"><div className="overline">{futureClasses === null ? "MISS ALL UPCOMING" : `MISS ALL ${futureClasses}`}</div><strong>{futureClasses === null ? "—" : futureClasses === 0 ? "No periods" : formatPercentage(missAllScenario)}</strong><p>{futureClasses === null ? "Enter a period count for this forecast." : `Projected ${selectedSubject?.name} attendance if you miss every upcoming period.`}</p></div>
       <div className="card planner-result"><div className="overline">ATTEND TO MEET {targetName.toUpperCase()}</div><strong>{neededValue}</strong><p>{neededDescription}</p></div>
       <div className="card planner-result"><div className="overline">YOUR PLANNED OUTCOME</div><strong>{futureClasses === null ? "Enter periods" : plannedAttendances === null ? "Set your plan" : `${Math.min(plannedAttendances, futureClasses)} of ${futureClasses}`}</strong><p>{plannedProjection === null ? "Set both counts to see the projected attendance for your plan." : `${formatPercentage(plannedProjection)} after attending ${Math.min(plannedAttendances ?? 0, futureClasses ?? 0)} and missing ${(futureClasses ?? 0) - Math.min(plannedAttendances ?? 0, futureClasses ?? 0)} periods.`}</p></div>
-      {scope === "subject" && <div className="card planner-result" aria-label="Overall impact of the subject plan">
-        <div className="overline">OVERALL IMPACT · {effectiveOverallTarget}% TARGET</div>
-        <strong>{formatPercentage(overallPlanned)}</strong>
-        {overallPlanned === null && <p>Enter upcoming periods and your planned attendance to see the overall percentage.</p>}
-      </div>}
     </div>}
   </div>;
 }
 
-function LeavePlanner({ semesterId, subjects, records, timetable, overallTarget, needsReview, onTimetable }: {
+function AttendancePlanner({ semesterId, subjects, records, timetable, needsReview, onTimetable }: {
   semesterId: string;
   subjects: Subject[];
   records: AttendanceRecord[];
   timetable: TimetableEntry[];
-  overallTarget: number;
   needsReview: boolean;
   onTimetable: () => void;
 }) {
   const today = dateKey(new Date());
   const [selectedDate, setSelectedDate] = useState("");
-  const [leaveDates, setLeaveDates] = useState<string[]>([]);
+  const [planDates, setPlanDates] = useState<string[]>([]);
   const [error, setError] = useState("");
   const eligibleIds = new Set(subjects.filter(subject => !subject.archived && subject.attendanceApplicable !== false).map(subject => subject.id));
   const schedule = timetable.filter(entry => entry.semesterId === semesterId && eligibleIds.has(entry.subjectId));
-  const days = leaveDates.map(date => {
-    const weekday = localDate(date).getDay();
-    const counts = new Map<string, number>();
-    const recorded = new Map<string, number>();
-    for (const record of records) {
-      if (record.date === date) recorded.set(record.subjectId, (recorded.get(record.subjectId) ?? 0) + record.periods);
-    }
-    for (const entry of schedule.filter(entry => entry.weekday === weekday)) {
-      counts.set(entry.subjectId, (counts.get(entry.subjectId) ?? 0) + 1);
-    }
-    const scheduled = [...counts.values()].reduce((total, count) => total + count, 0);
-    for (const [subjectId, count] of counts) {
-      counts.set(subjectId, Math.max(0, count - (recorded.get(subjectId) ?? 0)));
-    }
-    return { date, counts, scheduled, missed: [...counts.values()].reduce((total, count) => total + count, 0) };
-  });
-  const missedBySubject = new Map<string, number>();
-  for (const day of days) {
-    for (const [subjectId, periods] of day.counts) missedBySubject.set(subjectId, (missedBySubject.get(subjectId) ?? 0) + periods);
-  }
-  const missed = days.reduce((total, day) => total + day.missed, 0);
-  const current = getTotals(records);
-  const projected = afterMissing(current, missed);
-  const lastLeaveDate = leaveDates.at(-1);
-  const attendedBySubject = new Map<string, number>();
-  if (lastLeaveDate && lastLeaveDate >= today) {
-    // Count recurring weekdays by complete weeks and the remaining days.
-    // This also keeps long-range plans fast without iterating over every date.
-    const dayCount = Math.round((Date.parse(lastLeaveDate) - Date.parse(today)) / 86_400_000) + 1;
-    const fullWeeks = Math.floor(dayCount / 7);
-    const remainder = dayCount % 7;
-    const firstWeekday = localDate(today).getDay();
-    const weeklyCounts = new Map<number, Map<string, number>>();
-    for (const entry of schedule) {
-      const weekdayCounts = weeklyCounts.get(entry.weekday) ?? new Map<string, number>();
-      weekdayCounts.set(entry.subjectId, (weekdayCounts.get(entry.subjectId) ?? 0) + 1);
-      weeklyCounts.set(entry.weekday, weekdayCounts);
-    }
-    for (const [weekday, counts] of weeklyCounts) {
-      const occurrences = fullWeeks + ((weekday - firstWeekday + 7) % 7 < remainder ? 1 : 0);
-      for (const [subjectId, periods] of counts) {
-        attendedBySubject.set(subjectId, (attendedBySubject.get(subjectId) ?? 0) + periods * occurrences);
-      }
-    }
-    const recordedByDate = new Map<string, Map<string, number>>();
-    for (const record of records) {
-      if (record.date < today || record.date > lastLeaveDate) continue;
-      const dateCounts = recordedByDate.get(record.date) ?? new Map<string, number>();
-      dateCounts.set(record.subjectId, (dateCounts.get(record.subjectId) ?? 0) + record.periods);
-      recordedByDate.set(record.date, dateCounts);
-    }
-    for (const [date, counts] of recordedByDate) {
-      const scheduled = weeklyCounts.get(localDate(date).getDay());
-      for (const [subjectId, count] of counts) {
-        const alreadyCounted = Math.min(count, scheduled?.get(subjectId) ?? 0);
-        attendedBySubject.set(subjectId, (attendedBySubject.get(subjectId) ?? 0) - alreadyCounted);
-      }
-    }
-    for (const [subjectId, periods] of missedBySubject) {
-      attendedBySubject.set(subjectId, Math.max(0, (attendedBySubject.get(subjectId) ?? 0) - periods));
-    }
-  }
-  const additionalAttended = [...attendedBySubject.values()].reduce((total, periods) => total + periods, 0);
-  const projectedThroughDate = current.conducted + missed + additionalAttended === 0
-    ? null
-    : (current.attended + additionalAttended) / (current.conducted + missed + additionalAttended) * 100;
+  const { days, selectedPeriods, otherPeriods } =
+    getDateProjection(today, planDates, schedule, records);
 
   function addDate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1382,51 +1293,54 @@ function LeavePlanner({ semesterId, subjects, records, timetable, overallTarget,
       setError("Select a valid date from today onward.");
       return;
     }
-    if (leaveDates.includes(selectedDate)) {
+    if (planDates.includes(selectedDate)) {
       setError("This date is already in your plan.");
       return;
     }
-    setLeaveDates(current => [...current, selectedDate].sort());
+    setPlanDates(current => [...current, selectedDate].sort());
     setSelectedDate("");
     setError("");
   }
 
   return <section className="card leave-planner">
-    <div className="card-heading"><div><h2>Leave planner</h2><p>Choose the exact dates you plan to miss classes.</p></div></div>
+    <div className="card-heading"><div><h2>Attendance planner</h2><p>Choose one or more dates to compare attending and missing classes in each subject. Your records stay unchanged.</p></div></div>
     {!schedule.length || needsReview ? <div className="planner-empty">
-      {needsReview ? "Review and save your imported timetable before planning leave." : "Set up your weekly timetable to calculate leave impact."}
+      {needsReview ? "Review and save your imported timetable before planning attendance." : "Set up your weekly timetable to plan attendance."}
       <button className="text-link" onClick={onTimetable}>Open timetable <Icon name="arrow"/></button>
     </div> : <>
       <form className="leave-date-form" onSubmit={addDate}>
-        <label className="field-label">Leave date<input type="date" min={today} required value={selectedDate} onChange={event => { setSelectedDate(event.target.value); setError(""); }}/></label>
+        <label className="field-label">Class date<input type="date" min={today} required value={selectedDate} onChange={event => { setSelectedDate(event.target.value); setError(""); }}/></label>
         <button className="button button-primary" type="submit"><Icon name="plus"/>Add date</button>
       </form>
       {error && <p role="alert" className="form-message form-error">{error}</p>}
       {days.length > 0 && <>
         <div className="leave-date-list">
-          {days.map(day => <div className="leave-date-item" key={day.date}><div><strong>{formatDay(day.date)}, {formatDate(day.date)}</strong><small>{day.missed} upcoming {day.missed === 1 ? "period" : "periods"} missed{day.scheduled > day.missed ? " · previously recorded periods excluded" : day.scheduled === 0 ? " · no scheduled classes" : ""}</small></div><button type="button" className="icon-button" aria-label={`Remove ${day.date}`} onClick={() => setLeaveDates(current => current.filter(date => date !== day.date))}><Icon name="close"/></button></div>)}
+          {days.map(day => <div className="leave-date-item" key={day.date}><div><strong>{formatDay(day.date)}, {formatDate(day.date)}</strong><small>{day.remaining} upcoming {day.remaining === 1 ? "period" : "periods"}{day.scheduled > day.remaining ? " · previously recorded periods excluded" : day.scheduled === 0 ? " · no scheduled classes" : ""}</small></div><button type="button" className="icon-button" aria-label={`Remove ${day.date}`} onClick={() => setPlanDates(current => current.filter(date => date !== day.date))}><Icon name="close"/></button></div>)}
         </div>
-        <button type="button" className="text-link" onClick={() => { setLeaveDates([]); setError(""); }}>Clear dates</button>
-        <div className="planner-results leave-results">
-          <div className="card planner-result"><div className="overline">LEAVE DAYS</div><strong>{days.length}</strong><p>{missed} additional missed periods</p></div>
-          <div className="card planner-result"><div className="overline">CURRENT OVERALL</div><strong>{formatPercentage(current.percentage)}</strong></div>
-          <div className="card planner-result"><div className="overline">OVERALL AFTER LEAVE</div><strong>{formatPercentage(projected)}</strong><p>{current.attended} of {current.conducted + missed} periods attended · {overallTarget}% target</p><StatusPill health={getHealth(projected, overallTarget)}/></div>
-          <div className="card planner-result"><div className="overline">OVERALL IF ATTENDING OTHER DAYS</div><strong>{formatPercentage(projectedThroughDate)}</strong><p>{additionalAttended} additional attended periods through {lastLeaveDate ? formatDate(lastLeaveDate) : ""}. {current.attended + additionalAttended} of {current.conducted + missed + additionalAttended} periods attended.</p><StatusPill health={getHealth(projectedThroughDate, overallTarget)}/></div>
-        </div>
-        <div className="report-table-wrap" tabIndex={0} aria-label="Subject attendance after leave"><table className="report-table">
-          <thead><tr><th>Subject</th><th>Periods missed</th><th>Periods to attend</th><th>Current</th><th>Leave only</th><th>After attending other days</th><th>Target</th><th>Standing</th></tr></thead>
-          <tbody>{subjects.map(subject => {
+        <button type="button" className="text-link" onClick={() => { setPlanDates([]); setError(""); }}>Clear dates</button>
+        <p className="planner-rule-note">Attend and Miss count only the selected dates. The last estimate assumes you miss those dates and attend every other scheduled period from today through {formatDate(days[days.length - 1].date)}.</p>
+        <div className="date-projections" aria-live="polite">
+          {subjects.map(subject => {
             const totals = getSubjectTotals(records, subject.id);
-            const absent = missedBySubject.get(subject.id) ?? 0;
-            const percentage = afterMissing(totals, absent);
-            const present = attendedBySubject.get(subject.id) ?? 0;
-            const conducted = totals.conducted + absent + present;
-            const throughDate = conducted === 0 ? null : (totals.attended + present) / conducted * 100;
-            return <tr key={subject.id}><td><strong>{subject.name}</strong></td><td>{absent}</td><td>{present}</td><td>{formatPercentage(totals.percentage)}</td><td>{formatPercentage(percentage)}</td><td>{formatPercentage(throughDate)}</td><td>{subject.requiredAttendance}%</td><td><StatusPill health={getHealth(throughDate, subject.requiredAttendance)}/></td></tr>;
-          })}</tbody>
-        </table></div>
+            const selected = selectedPeriods.get(subject.id) ?? 0;
+            const other = otherPeriods.get(subject.id) ?? 0;
+            const plan = projectSubjectDates(totals, selected, other);
+            return <article className="subject-projection" key={subject.id}>
+              <div><h3>{subject.name}</h3><small>{subject.requiredAttendance}% target · {selected} selected {selected === 1 ? "period" : "periods"}</small></div>
+              {[
+                { label: "Current", value: totals.percentage },
+                { label: "Attend selected", value: plan.attend },
+                { label: "Miss selected", value: plan.miss },
+                { label: "Miss selected, attend other days", value: plan.attendOtherDays },
+              ].map(({ label, value }) => <div key={label}>
+                <small>{label}</small>
+                <strong className={getHealth(value, subject.requiredAttendance) === "critical" ? "below-target" : ""}>{formatPercentage(value)}</strong>
+              </div>)}
+            </article>;
+          })}
+        </div>
       </>}
-      <p className="planner-rule-note">The leave-only estimate counts missed classes on selected dates. The working-day estimate assumes you attend every remaining scheduled period from today through the last selected leave date. Already recorded periods, weekends, free periods and subjects without attendance are excluded from new projections. Holidays or timetable changes may affect the actual result.</p>
+      <p className="planner-rule-note">Already recorded periods, weekends, free periods and subjects without attendance are excluded. Holidays and timetable changes may affect the estimate.</p>
     </>}
   </section>;
 }
@@ -1487,10 +1401,10 @@ function SettingsView({ settings, preview, onSave, onDeleteAccount }: {
     <section className="card settings-card"><h2>Attendance targets</h2><p>Keep these floors at or above your institution’s minimums.</p>
       <label className="settings-field"><span><strong>Overall minimum</strong><span>Weighted across all active subjects. Minimum floor: 80%.</span></span><input type="number" min="80" max="100" value={draft.overallTarget} onChange={(event) => setDraft({ ...draft, overallTarget: Math.max(80, Math.min(100, Number(event.target.value) || 80)) })}/></label>
       <label className="settings-field"><span><strong>Default subject minimum</strong><span>Used when adding a new subject. Minimum floor: 75%.</span></span><input type="number" min="75" max="100" value={draft.defaultSubjectTarget} onChange={(event) => setDraft({ ...draft, defaultSubjectTarget: Math.max(75, Math.min(100, Number(event.target.value) || 75)) })}/></label>
-      <div className="settings-note">You can raise a specific subject’s target from its subject card. The overall calculation stays weighted by periods attended and conducted.</div>
+      <div className="settings-note">Changing the default leaves existing subject targets unchanged. The overall calculation stays weighted by periods attended and conducted.</div>
     </section>
     <section className="card settings-card"><h2>Appearance and data</h2><p>Choose how Attendly looks on this device.</p>
-      <label className="settings-field"><span><strong>Color theme</strong><span>Applies to your dashboard in this browser.</span></span><select className="setting-select" value={draft.theme} onChange={(event) => setDraft({ ...draft, theme: event.target.value as WorkspaceSettings["theme"] })}><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <label className="settings-field"><span><strong>Color theme</strong><span>Applies to your Attendly dashboard.</span></span><select className="setting-select" value={draft.theme} onChange={(event) => setDraft({ ...draft, theme: event.target.value as WorkspaceSettings["theme"] })}><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <div className="settings-note">{process.env.NEXT_PUBLIC_SUPABASE_URL ? "Your attendance, subjects, semesters, timetable, and targets sync to your Supabase account. Row-level security keeps each student’s data private." : "This front-end preview saves attendance in this browser only. Connect Supabase Auth and PostgreSQL before using it for real records."}</div>
       <PublicLegalLinks className="settings-legal-links" />
       <button className="button button-primary settings-save" onClick={() => onSave(draft)}><Icon name="check"/>Save settings</button>
