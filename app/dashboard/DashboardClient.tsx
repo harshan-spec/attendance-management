@@ -1332,6 +1332,49 @@ function LeavePlanner({ semesterId, subjects, records, timetable, overallTarget,
   const missed = days.reduce((total, day) => total + day.missed, 0);
   const current = getTotals(records);
   const projected = afterMissing(current, missed);
+  const lastLeaveDate = leaveDates.at(-1);
+  const attendedBySubject = new Map<string, number>();
+  if (lastLeaveDate && lastLeaveDate >= today) {
+    // Count recurring weekdays by complete weeks and the remaining days.
+    // This also keeps long-range plans fast without iterating over every date.
+    const dayCount = Math.round((Date.parse(lastLeaveDate) - Date.parse(today)) / 86_400_000) + 1;
+    const fullWeeks = Math.floor(dayCount / 7);
+    const remainder = dayCount % 7;
+    const firstWeekday = localDate(today).getDay();
+    const weeklyCounts = new Map<number, Map<string, number>>();
+    for (const entry of schedule) {
+      const weekdayCounts = weeklyCounts.get(entry.weekday) ?? new Map<string, number>();
+      weekdayCounts.set(entry.subjectId, (weekdayCounts.get(entry.subjectId) ?? 0) + 1);
+      weeklyCounts.set(entry.weekday, weekdayCounts);
+    }
+    for (const [weekday, counts] of weeklyCounts) {
+      const occurrences = fullWeeks + ((weekday - firstWeekday + 7) % 7 < remainder ? 1 : 0);
+      for (const [subjectId, periods] of counts) {
+        attendedBySubject.set(subjectId, (attendedBySubject.get(subjectId) ?? 0) + periods * occurrences);
+      }
+    }
+    const recordedByDate = new Map<string, Map<string, number>>();
+    for (const record of records) {
+      if (record.date < today || record.date > lastLeaveDate) continue;
+      const dateCounts = recordedByDate.get(record.date) ?? new Map<string, number>();
+      dateCounts.set(record.subjectId, (dateCounts.get(record.subjectId) ?? 0) + record.periods);
+      recordedByDate.set(record.date, dateCounts);
+    }
+    for (const [date, counts] of recordedByDate) {
+      const scheduled = weeklyCounts.get(localDate(date).getDay());
+      for (const [subjectId, count] of counts) {
+        const alreadyCounted = Math.min(count, scheduled?.get(subjectId) ?? 0);
+        attendedBySubject.set(subjectId, (attendedBySubject.get(subjectId) ?? 0) - alreadyCounted);
+      }
+    }
+    for (const [subjectId, periods] of missedBySubject) {
+      attendedBySubject.set(subjectId, Math.max(0, (attendedBySubject.get(subjectId) ?? 0) - periods));
+    }
+  }
+  const additionalAttended = [...attendedBySubject.values()].reduce((total, periods) => total + periods, 0);
+  const projectedThroughDate = current.conducted + missed + additionalAttended === 0
+    ? null
+    : (current.attended + additionalAttended) / (current.conducted + missed + additionalAttended) * 100;
 
   function addDate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1368,18 +1411,22 @@ function LeavePlanner({ semesterId, subjects, records, timetable, overallTarget,
           <div className="card planner-result"><div className="overline">LEAVE DAYS</div><strong>{days.length}</strong><p>{missed} additional missed periods</p></div>
           <div className="card planner-result"><div className="overline">CURRENT OVERALL</div><strong>{formatPercentage(current.percentage)}</strong></div>
           <div className="card planner-result"><div className="overline">OVERALL AFTER LEAVE</div><strong>{formatPercentage(projected)}</strong><p>{current.attended} of {current.conducted + missed} periods attended · {overallTarget}% target</p><StatusPill health={getHealth(projected, overallTarget)}/></div>
+          <div className="card planner-result"><div className="overline">OVERALL IF ATTENDING OTHER DAYS</div><strong>{formatPercentage(projectedThroughDate)}</strong><p>{additionalAttended} additional attended periods through {lastLeaveDate ? formatDate(lastLeaveDate) : ""}. {current.attended + additionalAttended} of {current.conducted + missed + additionalAttended} periods attended.</p><StatusPill health={getHealth(projectedThroughDate, overallTarget)}/></div>
         </div>
         <div className="report-table-wrap" tabIndex={0} aria-label="Subject attendance after leave"><table className="report-table">
-          <thead><tr><th>Subject</th><th>Periods missed</th><th>Current</th><th>After leave</th><th>Target</th><th>Standing</th></tr></thead>
+          <thead><tr><th>Subject</th><th>Periods missed</th><th>Periods to attend</th><th>Current</th><th>Leave only</th><th>After attending other days</th><th>Target</th><th>Standing</th></tr></thead>
           <tbody>{subjects.map(subject => {
             const totals = getSubjectTotals(records, subject.id);
             const absent = missedBySubject.get(subject.id) ?? 0;
             const percentage = afterMissing(totals, absent);
-            return <tr key={subject.id}><td><strong>{subject.name}</strong></td><td>{absent}</td><td>{formatPercentage(totals.percentage)}</td><td>{formatPercentage(percentage)}</td><td>{subject.requiredAttendance}%</td><td><StatusPill health={getHealth(percentage, subject.requiredAttendance)}/></td></tr>;
+            const present = attendedBySubject.get(subject.id) ?? 0;
+            const conducted = totals.conducted + absent + present;
+            const throughDate = conducted === 0 ? null : (totals.attended + present) / conducted * 100;
+            return <tr key={subject.id}><td><strong>{subject.name}</strong></td><td>{absent}</td><td>{present}</td><td>{formatPercentage(totals.percentage)}</td><td>{formatPercentage(percentage)}</td><td>{formatPercentage(throughDate)}</td><td>{subject.requiredAttendance}%</td><td><StatusPill health={getHealth(throughDate, subject.requiredAttendance)}/></td></tr>;
           })}</tbody>
         </table></div>
       </>}
-      <p className="planner-rule-note">Estimates use your saved timetable. Only the selected leave dates add missed periods. Free periods and subjects without attendance are excluded. Holidays or timetable changes may affect the actual result.</p>
+      <p className="planner-rule-note">The leave-only estimate counts missed classes on selected dates. The working-day estimate assumes you attend every remaining scheduled period from today through the last selected leave date. Already recorded periods, weekends, free periods and subjects without attendance are excluded from new projections. Holidays or timetable changes may affect the actual result.</p>
     </>}
   </section>;
 }
