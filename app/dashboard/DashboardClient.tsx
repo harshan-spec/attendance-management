@@ -1101,7 +1101,7 @@ function TimetableView({
         {editing ? <div className="timetable-edit-group">
           {slotEditor(hour, span, hourDescription)}
           {span > 1 && <button type="button" className="text-link" aria-label={`Split ${day.label}, ${hourDescription}`} onClick={() => setSplitGroup(group)}>Split</button>}
-        </div> : subject ? <div className={`timetable-subject-chip ${subject.archived ? "archived" : ""}`}><strong>{subject.code.trim() || subject.name}</strong>{varyingBreaks && <small>Hour {hour}{span > 1 ? `–${hour + span - 1}` : ""}</small>}{span > 1 && <small>{span} periods</small>}{subject.attendanceApplicable === false && <small>No attendance</small>}</div> : <div className="timetable-free-slot">Free period</div>}
+        </div> : subject ? <div className={`timetable-subject-chip ${subject.archived ? "archived" : ""}`}><strong>{subject.code.trim() || subject.name}</strong>{subject.subjectType === "laboratory" && subject.code.trim() && <small className="timetable-lab-name">{subject.name}</small>}{varyingBreaks && <small>Hour {hour}{span > 1 ? `–${hour + span - 1}` : ""}</small>}{span > 1 && <small>{span} periods</small>}{subject.attendanceApplicable === false && <small>No attendance</small>}</div> : <div className="timetable-free-slot">Free period</div>}
       </td>);
       index += span - 1;
     }

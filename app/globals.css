@@ -450,6 +450,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .timetable-subject-chip, .timetable-free-slot { min-height: 62px; display: grid; align-content: center; justify-items: start; gap: 4px; padding: 7px 9px; border: 1px solid var(--line); border-left: 4px solid #77a98e; border-radius: 9px; background: var(--panel-soft); }
 .timetable-subject-chip strong { overflow: hidden; max-width: 100%; color: var(--ink); font-size: 10px; font-weight: 650; line-height: 1.25; text-overflow: ellipsis; }
 .timetable-subject-chip small { color: var(--muted); font-size: 9px; }
+.timetable-subject-chip .timetable-lab-name { max-width: 100%; overflow-wrap: anywhere; line-height: 1.35; }
 .timetable-subject-chip.archived { opacity: .65; }
 .timetable-free-slot { place-items: center; border-style: dashed; border-left-width: 1px; color: #9ba9a4; background: transparent; font-size: 10px; }
 .timetable-break-cell { min-height: 62px; padding: 6px 4px !important; border: 1px solid #eadfc6; border-radius: 9px; color: #806136; background: #fbf7ec; text-align: center; }
