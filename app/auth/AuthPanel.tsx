@@ -24,6 +24,7 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
   const router = useRouter();
   const { user, ready, signIn, signUp, resendSignupConfirmation, sendPasswordReset, updatePassword, enterPreview, supabaseConfigured } = useAttendlyAuth();
   const [name, setName] = useState("");
+  const [rollNumber, setRollNumber] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -207,6 +208,10 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
           setError("Complete your academic profile to continue.");
           return;
         }
+        if (!/^[0-9]{1,10}$/.test(rollNumber) || /^0+$/.test(rollNumber)) {
+          setError("Enter a positive roll number using up to 10 digits.");
+          return;
+        }
         const academicProfile: StudentAcademicProfile = {
           department: selectedDepartment.label,
           departmentCode: selectedDepartment.value,
@@ -221,7 +226,7 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
         const signupName = name.trim();
         const signupEmail = email.trim().toLowerCase();
         const signupPhone = phoneNumber.trim();
-        failedSignupRetry.current = () => signUp(signupName, signupEmail, password, signupPhone, academicProfile);
+        failedSignupRetry.current = () => signUp(signupName, signupEmail, password, signupPhone, rollNumber, academicProfile);
         const needsConfirmation = await failedSignupRetry.current();
         failedSignupRetry.current = null;
         signupSubmitted.current = true;
@@ -346,6 +351,9 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
                 <select required value={section} onChange={(event) => setSection(event.target.value)}>
                   {academicOptions.sections.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
                 </select>
+              </label>
+              <label className="field-label">Roll number
+                <input type="text" inputMode="numeric" autoComplete="off" required maxLength={10} pattern="[0-9]{1,10}" placeholder="e.g. 36" value={rollNumber} onChange={(event) => setRollNumber(event.target.value)} />
               </label>
             </div> : <>
               {mode === "signup" && <label className="field-label">
