@@ -81,6 +81,7 @@ function isWorkspace(value: unknown): value is WorkspaceData {
         typeof subject.code !== "string" || subject.code.length > 20 ||
         typeof subject.requiredAttendance !== "number" || subject.requiredAttendance < 75 || subject.requiredAttendance > 100 ||
         typeof subject.archived !== "boolean" || subjects.has(subject.id) ||
+        (subject.attendanceApplicable !== undefined && typeof subject.attendanceApplicable !== "boolean") ||
         (subject.subjectType !== undefined && !SUBJECT_TYPES.includes(subject.subjectType as SubjectType)) ||
         (subject.internalMarks !== undefined && !validateInternalMarks((subject.subjectType ?? "theory") as SubjectType, subject.internalMarks))) return false;
     subjects.set(subject.id, subject.semesterId);
@@ -152,7 +153,7 @@ export async function GET() {
 
   const [semesterResult, subjectResult, recordResult, timetableResult, settingsResult] = await Promise.all([
     supabase.from("semesters").select("id,name,start_date,end_date,is_archived,is_active,academic_profile").order("start_date", { ascending: true }),
-    supabase.from("subjects").select("id,semester_id,name,code,required_attendance,is_archived,subject_type,internal_marks").order("name", { ascending: true }),
+    supabase.from("subjects").select("id,semester_id,name,code,required_attendance,is_archived,subject_type,internal_marks,attendance_applicable").order("name", { ascending: true }),
     loadAttendanceRecords(supabase),
     supabase.from("timetable_entries").select("semester_id,subject_id,weekday,hour").order("weekday", { ascending: true }).order("hour", { ascending: true }),
     supabase.from("attendance_settings").select("overall_target,default_subject_target,theme").maybeSingle(),
@@ -182,6 +183,7 @@ export async function GET() {
       code: subject.code,
       requiredAttendance: Number(subject.required_attendance),
       archived: subject.is_archived,
+      attendanceApplicable: subject.attendance_applicable,
       subjectType: SUBJECT_TYPES.includes(subject.subject_type as SubjectType) ? subject.subject_type as SubjectType : "theory",
       internalMarks: validateInternalMarks((SUBJECT_TYPES.includes(subject.subject_type as SubjectType) ? subject.subject_type : "theory") as SubjectType, subject.internal_marks) ? subject.internal_marks : {},
     })),

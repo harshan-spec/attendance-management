@@ -82,8 +82,8 @@ function loadPreviewWorkspace(userId: string): WorkspaceData {
       const parsed = JSON.parse(saved) as WorkspaceData;
       return {
         ...parsed,
-        subjects: (Array.isArray(parsed.subjects) ? parsed.subjects : []).map(({ id, semesterId, name, code, requiredAttendance, archived, subjectType, internalMarks }) => ({
-          id, semesterId, name, code, requiredAttendance, archived, subjectType: subjectType ?? "theory", internalMarks: internalMarks ?? {},
+        subjects: (Array.isArray(parsed.subjects) ? parsed.subjects : []).map(({ id, semesterId, name, code, requiredAttendance, archived, subjectType, internalMarks, attendanceApplicable }) => ({
+          id, semesterId, name, code, requiredAttendance, archived, attendanceApplicable: attendanceApplicable !== false, subjectType: subjectType ?? "theory", internalMarks: internalMarks ?? {},
         })),
         timetable: Array.isArray(parsed.timetable) ? parsed.timetable : [],
       };
@@ -238,10 +238,11 @@ export function DashboardClient() {
     () => data?.subjects.filter((subject) => subject.semesterId === activeSemester?.id) ?? [],
     [data?.subjects, activeSemester?.id],
   );
-  const currentSubjects = semesterSubjects.filter((subject) => !subject.archived);
+  const attendanceSubjects = semesterSubjects.filter((subject) => subject.attendanceApplicable !== false);
+  const currentSubjects = attendanceSubjects.filter((subject) => !subject.archived);
   const selectedReportSubjectId = currentSubjects.some((subject) => subject.id === reportSubjectId) ? reportSubjectId : "";
   const currentSubjectIds = new Set(currentSubjects.map((subject) => subject.id));
-  const semesterSubjectIds = new Set(semesterSubjects.map((subject) => subject.id));
+  const semesterSubjectIds = new Set(attendanceSubjects.map((subject) => subject.id));
   const activeRecords = (data?.records ?? []).filter((record) => currentSubjectIds.has(record.subjectId));
   const semesterRecords = (data?.records ?? []).filter((record) => semesterSubjectIds.has(record.subjectId));
   const totals = getTotals(activeRecords);
@@ -307,6 +308,7 @@ export function DashboardClient() {
     notify(`${status === "present" ? "Present" : "Absent"} added for ${subject.name} on ${formatDay(today)}. Existing attendance for this date was kept.`);
   }
   function saveAttendance(record: AttendanceRecord) {
+    if (!attendanceSubjects.some((subject) => subject.id === record.subjectId)) return;
     updateData((current) => ({
       ...current,
       records: dialog?.kind === "attendance" && dialog.record
@@ -328,7 +330,7 @@ export function DashboardClient() {
       scheduledHours.set(entry.subjectId, hours);
     }
     if (!scheduledHours.size) {
-      notify(`No saved timetable classes for ${formatDay(date)}. Fill in the weekly timetable first.`);
+      notify(`No attendance-required periods for ${formatDay(date)}. Check your weekly timetable.`);
       return;
     }
     const scheduledPeriods = new Map([...scheduledHours].map(([subjectId, hours]) => [subjectId, hours.size]));
@@ -609,8 +611,8 @@ export function DashboardClient() {
 
           {view === "overview" && <OverviewView todayLabel={todayLabel} subjects={currentSubjects} records={activeRecords} totals={totals} overallTarget={data.settings.overallTarget} missingCount={missingSubjects.length} onView={setView} />}
           {view === "subjects" && <SubjectsView subjects={semesterSubjects} records={semesterRecords} onAdd={() => setDialog({ kind: "subject" })} onEdit={(subject) => setDialog({ kind: "subject", subject })} onLog={openAttendance} onQuickLog={quickLog} onArchive={(subject) => setDialog({ kind: "archive-subject", subject })} showArchived={showArchived} onToggleArchived={() => setShowArchived((value) => !value)} />}
-          {view === "attendance" && <AttendanceView subjects={semesterSubjects} records={semesterRecords} onEdit={(record) => setDialog({ kind: "attendance", record })} onDelete={(record) => setDialog({ kind: "delete-record", record })} onAdd={() => openAttendance()} onWholeDay={() => openWholeDayAttendance()} />}
-          {view === "calendar" && <CalendarView subjects={semesterSubjects} records={semesterRecords} onAdd={(date) => openAttendance(undefined, date)} onWholeDay={openWholeDayAttendance} />}
+          {view === "attendance" && <AttendanceView subjects={attendanceSubjects} records={semesterRecords} onEdit={(record) => setDialog({ kind: "attendance", record })} onDelete={(record) => setDialog({ kind: "delete-record", record })} onAdd={() => openAttendance()} onWholeDay={() => openWholeDayAttendance()} />}
+          {view === "calendar" && <CalendarView subjects={attendanceSubjects} records={semesterRecords} onAdd={(date) => openAttendance(undefined, date)} onWholeDay={openWholeDayAttendance} />}
           {view === "timetable" && activeSemester && <TimetableView semesterId={activeSemester.id} semesterName={activeSemester.name} academicProfile={user.academicProfile} semesterAcademicProfile={activeSemester.academicProfile} subjects={semesterSubjects} timetable={data.timetable} onSave={saveTimetable} onAddSubject={() => setDialog({ kind: "subject" })} />}
           {view === "internals" && <InternalMarksView subjects={currentSubjects} onChange={updateInternalMark} onAddSubject={() => setDialog({ kind: "subject" })} />}
           {view === "planner" && <PlannerView subjects={currentSubjects} records={activeRecords} overallTarget={data.settings.overallTarget} />}
@@ -620,7 +622,7 @@ export function DashboardClient() {
         </main>
       </div>
 
-      {dialog?.kind === "attendance" && <AttendanceModal subjects={semesterSubjects} initialRecord={dialog.record} initialSubjectId={dialog.subjectId} initialDate={dialog.date} onClose={() => setDialog(null)} onSave={saveAttendance} />}
+      {dialog?.kind === "attendance" && <AttendanceModal subjects={attendanceSubjects.filter((subject) => !subject.archived || subject.id === dialog.record?.subjectId)} initialRecord={dialog.record} initialSubjectId={dialog.subjectId} initialDate={dialog.date} onClose={() => setDialog(null)} onSave={saveAttendance} />}
       {dialog?.kind === "whole-day-attendance" && activeSemester && <WholeDayAttendanceModal subjects={currentSubjects} records={semesterRecords} timetable={data.timetable} semesterId={activeSemester.id} initialDate={dialog.date} onClose={() => setDialog(null)} onSave={saveWholeDayAttendance} />}
       {dialog?.kind === "subject" && activeSemester && <SubjectModal subject={dialog.subject} semesterId={activeSemester.id} defaultTarget={data.settings.defaultSubjectTarget} onClose={() => setDialog(null)} onSave={saveSubject} />}
       {dialog?.kind === "semester" && <SemesterModal defaultAcademicProfile={activeSemester?.academicProfile ?? user?.academicProfile} onClose={() => setDialog(null)} onSave={saveSemester} />}
@@ -774,10 +776,12 @@ function SubjectsView({
             <button className="icon-button" aria-label={subject.archived ? `Restore ${subject.name}` : `Archive ${subject.name}`} onClick={() => onArchive(subject)}><Icon name={subject.archived ? "refresh" : "archive"} /></button>
           </div>
         </div>
+        {subject.attendanceApplicable === false ? <p className="modal-helper" style={{ marginTop: 16 }}>Timetable only - No attendance required</p> : <>
         <div className="subject-progress-row"><span className="subject-percentage">{formatPercentage(summary.percentage)}</span><span className="subject-attended">{summary.attended} of {summary.conducted} periods attended</span></div>
         <div className="progress-track" aria-label={`${formatPercentage(summary.percentage)} attendance`}><div className={`progress-fill ${health}`} style={{ width: `${Math.min(100, summary.percentage ?? 0)}%` }}/></div>
         <div className="subject-footer"><span className="subject-footer-copy">Required <strong>{subject.requiredAttendance}%</strong></span><StatusPill health={health}/></div>
         {!subject.archived && <div className="subject-actions-row"><button className="button button-quiet quick-present" onClick={() => onQuickLog(subject.id, "present")}><Icon name="check"/>Present</button><button className="button button-quiet quick-absent" onClick={() => onQuickLog(subject.id, "absent")}><Icon name="close"/>Absent</button><button className="button button-quiet" onClick={() => onLog(subject.id)}><Icon name="plus"/>More</button></div>}
+        </>}
       </article>;
     })}</div> : <div className="card"><EmptyState title={showArchived ? "No archived subjects" : "Add your first subject"} copy={showArchived ? "Subjects you archive will stay here with their attendance history." : "Add the classes you’re taking. Each subject starts with a 75% required attendance target."} action={!showArchived ? <button className="button button-primary" onClick={onAdd}><Icon name="plus"/>Add subject</button> : undefined}/></div>}
   </>;
@@ -1123,9 +1127,9 @@ function TimetableView({
       const subject = subjectById.get(subjectId);
       const hourDescription = span === 1 ? `hour ${hour}` : `hours ${hour} to ${hour + span - 1}`;
       cells.push(<td colSpan={span} key={`${column.kind}-${hour}`}>
-        {editing ? <label className="timetable-slot-editor"><span className="sr-only">{day.label}, hour {hour}</span><select aria-label={`${day.label}, hour ${hour}`} value={subjectId} disabled={!activeSubjects.length} onChange={(event) => setSlot(day.weekday, hour, event.target.value, 1)}>
-          <option value="">Free hour</option>{subjects.map((option) => <option value={option.id} key={option.id} disabled={option.archived}>{option.name}{option.archived ? " · archived" : ""}</option>)}
-        </select></label> : subject ? <div className={`timetable-subject-chip ${subject.archived ? "archived" : ""}`}><strong>{subject.name}</strong>{subject.code && <small>{subject.code}</small>}</div> : <div className="timetable-free-slot">Free</div>}
+        {editing ? <label className="timetable-slot-editor"><span className="sr-only">{day.label}, hour {hour}</span><select aria-label={`${day.label}, hour ${hour}`} value={subjectId} onChange={(event) => setSlot(day.weekday, hour, event.target.value, 1)}>
+          <option value="">Free period</option>{subjects.map((option) => <option value={option.id} key={option.id} disabled={option.archived}>{option.name}{option.archived ? " · archived" : option.attendanceApplicable === false ? " · timetable only" : ""}</option>)}
+        </select></label> : subject ? <div className={`timetable-subject-chip ${subject.archived ? "archived" : ""}`}><strong>{subject.name}</strong>{subject.attendanceApplicable === false ? <small>No attendance</small> : subject.code && <small>{subject.code}</small>}</div> : <div className="timetable-free-slot">Free period</div>}
       </td>);
       index += span - 1;
     }
@@ -1168,7 +1172,7 @@ function TimetableView({
         </> : <button className="button button-quiet" onClick={beginEditing}><Icon name="edit"/>Edit timetable</button>}
       </div>
     </div>
-    <div className="timetable-manual-callout" role="note"><Icon name="calendar"/><div><strong>{activeEntries.length ? "Keep your Attendly timetable up to date" : "Fill this timetable manually"}</strong><p>The college PDF is only a reference and does not fill this schedule automatically. Whole-day attendance uses the subjects saved in this weekly timetable.</p></div></div>
+    <div className="timetable-manual-callout" role="note"><Icon name="calendar"/><div><strong>{activeEntries.length ? "Keep your Attendly timetable up to date" : "Fill this timetable manually"}</strong><p>The college PDF is only a reference and does not fill this schedule automatically. Whole-day attendance skips free periods and timetable-only subjects.</p></div></div>
     {!activeSubjects.length && <div className="timetable-empty-subjects"><span>Add subjects before filling out your weekly schedule.</span><button className="text-link" onClick={onAddSubject}><Icon name="plus"/>Add a subject</button></div>}
     <div className="timetable-scroll" tabIndex={0} aria-label="Weekly timetable. Scroll horizontally to view all hours and breaks.">
       <table className="timetable-table">
@@ -1531,12 +1535,12 @@ function WholeDayAttendanceModal({ subjects, records, timetable, semesterId, ini
 
   return <div className="modal-backdrop day-attendance-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="modal day-attendance-modal" ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="whole-day-modal-title">
-      <div className="modal-header"><div><h2 id="whole-day-modal-title">Mark attendance for a whole day</h2><p>Apply one status to every subject scheduled in your saved Attendly timetable.</p></div><button className="icon-button modal-close" onClick={onClose} aria-label="Close dialog"><Icon name="close"/></button></div>
+      <div className="modal-header"><div><h2 id="whole-day-modal-title">Mark attendance for a whole day</h2><p>Apply one status to attendance-required periods. Free and timetable-only periods are skipped.</p></div><button className="icon-button modal-close" onClick={onClose} aria-label="Close dialog"><Icon name="close"/></button></div>
       <div className="modal-form">
         <label className="field-label">Class date<input type="date" required value={date} onChange={(event) => setDate(event.target.value)}/></label>
         <section className="day-attendance-preview" aria-label="Saved timetable for selected day">
           <div className="day-attendance-preview-heading"><strong>{date ? `${formatDay(date)}, ${formatDate(date, { day: "numeric", month: "long", year: "numeric" })}` : "Selected day"}</strong><span>{totalPeriods} {totalPeriods === 1 ? "period" : "periods"}</span></div>
-          {scheduledSubjects.length ? <ul>{scheduledSubjects.map(({ subject, hours }) => <li key={subject.id}><strong>{subject.name}</strong><span>{hours.length} {hours.length === 1 ? "period" : "periods"} · Hour{hours.length === 1 ? "" : "s"} {hours.join(", ")}</span></li>)}</ul> : <p>No saved timetable periods for this day. Fill and save the Attendly timetable before marking a whole day.</p>}
+          {scheduledSubjects.length ? <ul>{scheduledSubjects.map(({ subject, hours }) => <li key={subject.id}><strong>{subject.name}</strong><span>{hours.length} {hours.length === 1 ? "period" : "periods"} · Hour{hours.length === 1 ? "" : "s"} {hours.join(", ")}</span></li>)}</ul> : <p>No attendance-required periods for this day. Check your saved timetable.</p>}
         </section>
         {existingScheduledRecords.length > 0 && <p className="day-attendance-warning" role="status">Existing records for these scheduled subjects on this date will be updated to match the whole-day choice. Other subject records will stay unchanged.</p>}
         {scheduledSubjects.length > 0 && <p className="modal-helper">This creates one date-wise attendance record for each scheduled subject, using the number of periods in the timetable.</p>}
@@ -1554,6 +1558,7 @@ function SubjectModal({
   const [name, setName] = useState(subject?.name ?? "");
   const [code, setCode] = useState(subject?.code ?? "");
   const [subjectType, setSubjectType] = useState<SubjectType>(subject?.subjectType ?? "theory");
+  const [attendanceApplicable, setAttendanceApplicable] = useState(subject?.attendanceApplicable !== false);
   const required = subject?.requiredAttendance ?? Math.max(75, defaultTarget);
   const [error, setError] = useState("");
   const modalRef = useModalFocus(onClose);
@@ -1567,6 +1572,7 @@ function SubjectModal({
       name: name.trim(),
       code: code.trim(),
       requiredAttendance: required,
+      attendanceApplicable,
       archived: subject?.archived ?? false,
       subjectType,
       internalMarks: subject?.subjectType === subjectType ? subject.internalMarks ?? {} : {},
@@ -1579,9 +1585,11 @@ function SubjectModal({
       <form className="modal-form" onSubmit={submit}>
         <label className="field-label">Subject name<input autoFocus required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Database Systems"/></label>
         <label className="field-label">Subject code <span className="optional-label">Optional</span><input maxLength={20} value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. CS 301"/></label>
-        <label className="field-label">Subject type<select value={subjectType} onChange={(event) => setSubjectType(event.target.value as SubjectType)}><option value="theory">Theory</option><option value="theory-practices">Theory &amp; Practices</option><option value="laboratory">Laboratory</option></select></label>
-        {subject && subjectType !== (subject.subjectType ?? "theory") && <p className="modal-helper">Changing the subject type clears its existing internal marks because the assessment structure changes.</p>}
-        <p className="modal-helper">Attendance minimums stay at 80% overall and 75% for each subject.</p>
+        <label className="attendance-applicable-check"><input type="checkbox" checked={attendanceApplicable} onChange={(event) => setAttendanceApplicable(event.target.checked)}/>Attendance applicable</label>
+        {!attendanceApplicable && <p className="modal-helper">Timetable only. This subject is excluded from attendance, planning and internal marks. Existing records are kept if you enable attendance again.</p>}
+        {attendanceApplicable && <label className="field-label">Subject type<select value={subjectType} onChange={(event) => setSubjectType(event.target.value as SubjectType)}><option value="theory">Theory</option><option value="theory-practices">Theory &amp; Practices</option><option value="laboratory">Laboratory</option></select></label>}
+        {attendanceApplicable && subject && subjectType !== (subject.subjectType ?? "theory") && <p className="modal-helper">Changing the subject type clears its existing internal marks because the assessment structure changes.</p>}
+        {attendanceApplicable && <p className="modal-helper">Attendance minimums stay at 80% overall and 75% for each subject.</p>}
         {error && <p className="form-message form-error" role="alert">{error}</p>}
         <div className="modal-actions"><button className="button button-quiet" type="button" onClick={onClose}>Cancel</button><button className="button button-primary" type="submit"><Icon name="check"/>{subject ? "Save subject" : "Add subject"}</button></div>
       </form>

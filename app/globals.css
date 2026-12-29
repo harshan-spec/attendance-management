@@ -968,3 +968,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .overview-subjects .card-heading { flex-wrap: wrap; }
   .overview-subject-card { padding: 16px; }
 }
+
+.attendance-applicable-check { display: flex; align-items: center; gap: 10px; color: var(--ink-soft); font-size: 14px; font-weight: 640; min-height: 44px; cursor: pointer; }
+.attendance-applicable-check input { width: 20px; height: 20px; flex-shrink: 0; accent-color: #4f8f78; }
