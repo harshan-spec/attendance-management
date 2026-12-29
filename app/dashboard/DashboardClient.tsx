@@ -641,7 +641,7 @@ export function DashboardClient() {
           {view === "calendar" && <CalendarView subjects={attendanceSubjects} records={semesterRecords} onAdd={(date) => openAttendance(undefined, date)} onWholeDay={openWholeDayAttendance} />}
           {view === "timetable" && activeSemester && <TimetableView semesterId={activeSemester.id} semesterName={activeSemester.name} academicProfile={user.academicProfile} semesterAcademicProfile={activeSemester.academicProfile} subjects={semesterSubjects} timetable={data.timetable} onSave={saveTimetable} onImport={importCollegeTemplate} onAddSubject={() => setDialog({ kind: "subject" })} />}
           {view === "internals" && <InternalMarksView subjects={currentSubjects} onChange={updateInternalMark} onAddSubject={() => setDialog({ kind: "subject" })} />}
-          {view === "planner" && <PlannerView subjects={currentSubjects} records={activeRecords} overallTarget={data.settings.overallTarget} />}
+          {view === "planner" && <><PlannerView subjects={currentSubjects} records={activeRecords} overallTarget={data.settings.overallTarget} /><LeavePlanner key={activeSemester?.id ?? ""} semesterId={activeSemester?.id ?? ""} subjects={currentSubjects} records={activeRecords} timetable={data.timetable} overallTarget={data.settings.overallTarget} needsReview={activeSemester?.academicProfile?.timetableReviewed === false} onTimetable={() => setView("timetable")} /></>}
           {view === "reports" && <ReportsView subjects={currentSubjects} records={activeRecords} totals={totals} target={data.settings.overallTarget} subjectId={selectedReportSubjectId} onSubjectChange={setReportSubjectId} onExport={() => exportCsv(selectedReportSubjectId)} />}
           {view === "semesters" && <SemestersView semesters={data.semesters} activeSemesterId={activeSemester?.id ?? ""} onActivate={setActiveSemester} onArchive={(semester) => setDialog({ kind: "archive-semester", semester })} onCreate={() => setDialog({ kind: "semester" })} />}
           {view === "settings" && <SettingsView settings={data.settings} preview={user.isPreview} onSave={saveSettings} onDeleteAccount={() => setDialog({ kind: "delete-account" })} />}
@@ -1292,6 +1292,96 @@ function PlannerView({ subjects, records, overallTarget }: {
       </div>}
     </div>}
   </div>;
+}
+
+function LeavePlanner({ semesterId, subjects, records, timetable, overallTarget, needsReview, onTimetable }: {
+  semesterId: string;
+  subjects: Subject[];
+  records: AttendanceRecord[];
+  timetable: TimetableEntry[];
+  overallTarget: number;
+  needsReview: boolean;
+  onTimetable: () => void;
+}) {
+  const today = dateKey(new Date());
+  const [selectedDate, setSelectedDate] = useState("");
+  const [leaveDates, setLeaveDates] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const eligibleIds = new Set(subjects.filter(subject => !subject.archived && subject.attendanceApplicable !== false).map(subject => subject.id));
+  const schedule = timetable.filter(entry => entry.semesterId === semesterId && eligibleIds.has(entry.subjectId));
+  const days = leaveDates.map(date => {
+    const weekday = localDate(date).getDay();
+    const counts = new Map<string, number>();
+    const recorded = new Map<string, number>();
+    for (const record of records) {
+      if (record.date === date) recorded.set(record.subjectId, (recorded.get(record.subjectId) ?? 0) + record.periods);
+    }
+    for (const entry of schedule.filter(entry => entry.weekday === weekday)) {
+      counts.set(entry.subjectId, (counts.get(entry.subjectId) ?? 0) + 1);
+    }
+    const scheduled = [...counts.values()].reduce((total, count) => total + count, 0);
+    for (const [subjectId, count] of counts) {
+      counts.set(subjectId, Math.max(0, count - (recorded.get(subjectId) ?? 0)));
+    }
+    return { date, counts, scheduled, missed: [...counts.values()].reduce((total, count) => total + count, 0) };
+  });
+  const missedBySubject = new Map<string, number>();
+  for (const day of days) {
+    for (const [subjectId, periods] of day.counts) missedBySubject.set(subjectId, (missedBySubject.get(subjectId) ?? 0) + periods);
+  }
+  const missed = days.reduce((total, day) => total + day.missed, 0);
+  const current = getTotals(records);
+  const projected = afterMissing(current, missed);
+
+  function addDate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedDate || selectedDate < today || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate) || dateKey(localDate(selectedDate)) !== selectedDate) {
+      setError("Select a valid date from today onward.");
+      return;
+    }
+    if (leaveDates.includes(selectedDate)) {
+      setError("This date is already in your plan.");
+      return;
+    }
+    setLeaveDates(current => [...current, selectedDate].sort());
+    setSelectedDate("");
+    setError("");
+  }
+
+  return <section className="card leave-planner">
+    <div className="card-heading"><div><h2>Leave planner</h2><p>Choose the exact dates you plan to miss classes.</p></div></div>
+    {!schedule.length || needsReview ? <div className="planner-empty">
+      {needsReview ? "Review and save your imported timetable before planning leave." : "Set up your weekly timetable to calculate leave impact."}
+      <button className="text-link" onClick={onTimetable}>Open timetable <Icon name="arrow"/></button>
+    </div> : <>
+      <form className="leave-date-form" onSubmit={addDate}>
+        <label className="field-label">Leave date<input type="date" min={today} required value={selectedDate} onChange={event => { setSelectedDate(event.target.value); setError(""); }}/></label>
+        <button className="button button-primary" type="submit"><Icon name="plus"/>Add date</button>
+      </form>
+      {error && <p role="alert" className="form-message form-error">{error}</p>}
+      {days.length > 0 && <>
+        <div className="leave-date-list">
+          {days.map(day => <div className="leave-date-item" key={day.date}><div><strong>{formatDay(day.date)}, {formatDate(day.date)}</strong><small>{day.missed} upcoming {day.missed === 1 ? "period" : "periods"} missed{day.scheduled > day.missed ? " · previously recorded periods excluded" : day.scheduled === 0 ? " · no scheduled classes" : ""}</small></div><button type="button" className="icon-button" aria-label={`Remove ${day.date}`} onClick={() => setLeaveDates(current => current.filter(date => date !== day.date))}><Icon name="close"/></button></div>)}
+        </div>
+        <button type="button" className="text-link" onClick={() => { setLeaveDates([]); setError(""); }}>Clear dates</button>
+        <div className="planner-results leave-results">
+          <div className="card planner-result"><div className="overline">LEAVE DAYS</div><strong>{days.length}</strong><p>{missed} additional missed periods</p></div>
+          <div className="card planner-result"><div className="overline">CURRENT OVERALL</div><strong>{formatPercentage(current.percentage)}</strong></div>
+          <div className="card planner-result"><div className="overline">OVERALL AFTER LEAVE</div><strong>{formatPercentage(projected)}</strong><p>{current.attended} of {current.conducted + missed} periods attended · {overallTarget}% target</p><StatusPill health={getHealth(projected, overallTarget)}/></div>
+        </div>
+        <div className="report-table-wrap" tabIndex={0} aria-label="Subject attendance after leave"><table className="report-table">
+          <thead><tr><th>Subject</th><th>Periods missed</th><th>Current</th><th>After leave</th><th>Target</th><th>Standing</th></tr></thead>
+          <tbody>{subjects.map(subject => {
+            const totals = getSubjectTotals(records, subject.id);
+            const absent = missedBySubject.get(subject.id) ?? 0;
+            const percentage = afterMissing(totals, absent);
+            return <tr key={subject.id}><td><strong>{subject.name}</strong></td><td>{absent}</td><td>{formatPercentage(totals.percentage)}</td><td>{formatPercentage(percentage)}</td><td>{subject.requiredAttendance}%</td><td><StatusPill health={getHealth(percentage, subject.requiredAttendance)}/></td></tr>;
+          })}</tbody>
+        </table></div>
+      </>}
+      <p className="planner-rule-note">Estimates use your saved timetable. Only the selected leave dates add missed periods. Free periods and subjects without attendance are excluded. Holidays or timetable changes may affect the actual result.</p>
+    </>}
+  </section>;
 }
 
 function ReportsView({ subjects, records, totals, target, subjectId, onSubjectChange, onExport }: { subjects: Subject[]; records: AttendanceRecord[]; totals: ReturnType<typeof getTotals>; target: number; subjectId: string; onSubjectChange: (id: string) => void; onExport: () => void }) {
