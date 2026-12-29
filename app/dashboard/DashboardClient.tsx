@@ -977,6 +977,9 @@ function TimetableView({
   const lastHandledRefresh = useRef(0);
   const [collegePdf, setCollegePdf] = useState<{ status: "loading" | "ready" | "unavailable"; images: string[]; message: string; sourceUrl: string | null }>({ status: "loading", images: [], message: "Fetching your matching college timetable…", sourceUrl: null });
   const draft = drafts[semesterId] ?? timetableDraft(timetable, semesterId);
+  const [splitGroup, setSplitGroup] = useState<string | null>(null);
+  const scheduledIds = new Set(Object.values(draft));
+  const referenceSubjects = subjects.filter((subject) => !subject.archived || scheduledIds.has(subject.id));
   const editing = editingSemesters[semesterId] ?? activeEntries.length === 0;
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
   const activeSubjects = subjects.filter((subject) => !subject.archived);
@@ -1076,6 +1079,7 @@ function TimetableView({
   }, [timetableProfile, profileKey, collegeRefresh]);
 
   function setSlot(weekday: number, hour: number, subjectId: string, span = 1) {
+    setSplitGroup(null);
     setDrafts((current) => ({
       ...current,
       [semesterId]: {
@@ -1085,6 +1089,7 @@ function TimetableView({
     }));
   }
   function beginEditing() {
+    setSplitGroup(null);
     setDrafts((current) => ({ ...current, [semesterId]: timetableDraft(timetable, semesterId) }));
     setEditingSemesters((current) => ({ ...current, [semesterId]: true }));
   }
@@ -1116,7 +1121,7 @@ function TimetableView({
       const hour = column.hour;
       const subjectId = draft[timetableKey(day.weekday, hour)] ?? "";
       let span = 1;
-      if (!editing && subjectId) {
+      if (subjectId) {
         while (index + span < columns.length) {
           const nextColumn = columns[index + span];
           if (nextColumn.kind !== "hour" || nextColumn.hour !== hour + span) break;
@@ -1126,10 +1131,28 @@ function TimetableView({
       }
       const subject = subjectById.get(subjectId);
       const hourDescription = span === 1 ? `hour ${hour}` : `hours ${hour} to ${hour + span - 1}`;
+      const group = `${semesterId}-${day.weekday}-${hour}`;
+      if (editing && span > 1 && splitGroup === group) {
+        for (let offset = 0; offset < span; offset++) {
+          const singleHour = hour + offset;
+          cells.push(<td key={`hour-${singleHour}`}>{slotEditor(singleHour, 1, `hour ${singleHour}`)}</td>);
+        }
+        index += span - 1;
+        continue;
+      }
+      function slotEditor(start: number, count: number, description: string) {
+        return <label className="timetable-slot-editor">
+          <select aria-label={`${day.label}, ${description}`} value={subjectId} onChange={(event) => setSlot(day.weekday, start, event.target.value, count)}>
+            <option value="">Free period</option>
+            {subjects.map((option) => <option value={option.id} key={option.id} disabled={option.archived}>{option.code.trim() || option.name}{option.archived ? " · archived" : option.attendanceApplicable === false ? " · timetable only" : ""}</option>)}
+          </select>
+        </label>;
+      }
       cells.push(<td colSpan={span} key={`${column.kind}-${hour}`}>
-        {editing ? <label className="timetable-slot-editor"><span className="sr-only">{day.label}, hour {hour}</span><select aria-label={`${day.label}, hour ${hour}`} value={subjectId} onChange={(event) => setSlot(day.weekday, hour, event.target.value, 1)}>
-          <option value="">Free period</option>{subjects.map((option) => <option value={option.id} key={option.id} disabled={option.archived}>{option.code.trim() || option.name}{option.archived ? " · archived" : option.attendanceApplicable === false ? " · timetable only" : ""}</option>)}
-        </select></label> : subject ? <div className={`timetable-subject-chip ${subject.archived ? "archived" : ""}`}><strong>{subject.code.trim() || subject.name}</strong>{subject.attendanceApplicable === false && <small>No attendance</small>}</div> : <div className="timetable-free-slot">Free period</div>}
+        {editing ? <div className="timetable-edit-group">
+          {slotEditor(hour, span, hourDescription)}
+          {span > 1 && <button type="button" className="text-link" aria-label={`Split ${day.label}, ${hourDescription}`} onClick={() => setSplitGroup(group)}>Split</button>}
+        </div> : subject ? <div className={`timetable-subject-chip ${subject.archived ? "archived" : ""}`}><strong>{subject.code.trim() || subject.name}</strong>{span > 1 && <small>{span} periods</small>}{subject.attendanceApplicable === false && <small>No attendance</small>}</div> : <div className="timetable-free-slot">Free period</div>}
       </td>);
       index += span - 1;
     }
@@ -1186,7 +1209,13 @@ function TimetableView({
         </tr>)}</tbody>
       </table>
     </div>
-    <div className="timetable-footnote"><Icon name="calendar"/><span>Whole-day marking uses these saved weekday slots. The college timetable PDF, when available, is a separate reference.</span></div>
+    {referenceSubjects.length > 0 && <table className="timetable-reference" aria-label="Subject reference">
+      <thead><tr><th scope="col">Subject code</th><th scope="col">Subject name</th></tr></thead>
+      <tbody>{referenceSubjects.map((subject) => <tr key={subject.id}>
+        <th scope="row">{subject.code.trim() || "—"}</th>
+        <td>{subject.name}{subject.archived ? " (archived)" : ""}</td>
+      </tr>)}</tbody>
+    </table>}
     </section>
   </div>;
 }
