@@ -24,7 +24,7 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
   const router = useRouter();
   const { user, ready, signIn, signUp, resendSignupConfirmation, sendPasswordReset, updatePassword, enterPreview, supabaseConfigured } = useAttendlyAuth();
   const [name, setName] = useState("");
-  const [rollNumber, setRollNumber] = useState("");
+  const [batchNumber, setBatchNumber] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -208,8 +208,8 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
           setError("Complete your academic profile to continue.");
           return;
         }
-        if (!/^[0-9]{1,10}$/.test(rollNumber) || /^0+$/.test(rollNumber)) {
-          setError("Enter a positive roll number using up to 10 digits.");
+        if (!["1", "2"].includes(batchNumber)) {
+          setError("Choose your batch.");
           return;
         }
         const academicProfile: StudentAcademicProfile = {
@@ -226,7 +226,7 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
         const signupName = name.trim();
         const signupEmail = email.trim().toLowerCase();
         const signupPhone = phoneNumber.trim();
-        failedSignupRetry.current = () => signUp(signupName, signupEmail, password, signupPhone, rollNumber, academicProfile);
+        failedSignupRetry.current = () => signUp(signupName, signupEmail, password, signupPhone, batchNumber, academicProfile);
         const needsConfirmation = await failedSignupRetry.current();
         failedSignupRetry.current = null;
         signupSubmitted.current = true;
@@ -352,8 +352,8 @@ export function AuthPanel({ mode }: { mode: AuthMode }) {
                   {academicOptions.sections.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
                 </select>
               </label>
-              <label className="field-label">Roll number
-                <input type="text" inputMode="numeric" autoComplete="off" required maxLength={10} pattern="[0-9]{1,10}" placeholder="e.g. 36" value={rollNumber} onChange={(event) => setRollNumber(event.target.value)} />
+              <label className="field-label">Batch number
+                <select required value={batchNumber} onChange={(event) => setBatchNumber(event.target.value)}><option value="">Choose batch</option><option value="1">1st batch</option><option value="2">2nd batch</option></select>
               </label>
             </div> : <>
               {mode === "signup" && <label className="field-label">

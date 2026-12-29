@@ -28,7 +28,7 @@ interface AuthContextValue {
   supabaseConfigured: boolean;
   enterPreview: () => void;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (name: string, email: string, password: string, phoneNumber: string, rollNumber: string, academicProfile: StudentAcademicProfile) => Promise<boolean>;
+  signUp: (name: string, email: string, password: string, phoneNumber: string, batchNumber: string, academicProfile: StudentAcademicProfile) => Promise<boolean>;
   resendSignupConfirmation: (email: string) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
@@ -162,7 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   }, []);
 
-  const signUp = useCallback(async (name: string, email: string, password: string, phoneNumber: string, rollNumber: string, academicProfile: StudentAcademicProfile) => {
+  const signUp = useCallback(async (name: string, email: string, password: string, phoneNumber: string, batchNumber: string, academicProfile: StudentAcademicProfile) => {
     if (!isCollegeEmail(email)) throw new Error(COLLEGE_EMAIL_MESSAGE);
     const supabase = getSupabaseBrowserClient();
     const redirectTo = new URL("/auth/callback", window.location.origin);
@@ -170,7 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: email.trim().toLowerCase(),
       password,
       options: {
-        data: { full_name: name, phone_number: phoneNumber, roll_number: rollNumber, academic_profile: academicProfile },
+        data: { full_name: name, phone_number: phoneNumber, batch_number: Number(batchNumber), academic_profile: academicProfile },
         emailRedirectTo: redirectTo.toString(),
       },
     });
