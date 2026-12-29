@@ -158,7 +158,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (email: string, password: string) => {
     const supabase = getSupabaseBrowserClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+    if (error?.code === "user_not_found") {
+      throw new Error("This account is not yet registered. Please create an account first.");
+    }
+    if (error?.code === "invalid_credentials" || error?.message === "Invalid login credentials") {
+      throw new Error("Account not yet registered or incorrect password. If you are new to Attendly, please create an account.");
+    }
+    if (error?.code === "email_not_confirmed") {
+      throw new Error("Please verify your email address using the link sent to your inbox. Check your Spam or Junk folder too.");
+    }
     if (error) throw error;
   }, []);
 
