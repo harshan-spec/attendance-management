@@ -1128,8 +1128,8 @@ function TimetableView({
       const hourDescription = span === 1 ? `hour ${hour}` : `hours ${hour} to ${hour + span - 1}`;
       cells.push(<td colSpan={span} key={`${column.kind}-${hour}`}>
         {editing ? <label className="timetable-slot-editor"><span className="sr-only">{day.label}, hour {hour}</span><select aria-label={`${day.label}, hour ${hour}`} value={subjectId} onChange={(event) => setSlot(day.weekday, hour, event.target.value, 1)}>
-          <option value="">Free period</option>{subjects.map((option) => <option value={option.id} key={option.id} disabled={option.archived}>{option.name}{option.archived ? " · archived" : option.attendanceApplicable === false ? " · timetable only" : ""}</option>)}
-        </select></label> : subject ? <div className={`timetable-subject-chip ${subject.archived ? "archived" : ""}`}><strong>{subject.name}</strong>{subject.attendanceApplicable === false ? <small>No attendance</small> : subject.code && <small>{subject.code}</small>}</div> : <div className="timetable-free-slot">Free period</div>}
+          <option value="">Free period</option>{subjects.map((option) => <option value={option.id} key={option.id} disabled={option.archived}>{option.code.trim() || option.name}{option.archived ? " · archived" : option.attendanceApplicable === false ? " · timetable only" : ""}</option>)}
+        </select></label> : subject ? <div className={`timetable-subject-chip ${subject.archived ? "archived" : ""}`}><strong>{subject.code.trim() || subject.name}</strong>{subject.attendanceApplicable === false && <small>No attendance</small>}</div> : <div className="timetable-free-slot">Free period</div>}
       </td>);
       index += span - 1;
     }
