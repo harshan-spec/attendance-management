@@ -71,7 +71,7 @@ function blankWorkspace(academicProfile?: StudentAcademicProfile | null): Worksp
     activeSemesterId: id,
     ...templateData,
     records: [],
-    settings: { overallTarget: 80, defaultSubjectTarget: 75, theme: "light" },
+    settings: { overallTarget: 80, defaultSubjectTarget: 75, theme: "dark" },
   };
 }
 

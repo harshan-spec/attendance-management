@@ -208,7 +208,7 @@ export async function GET() {
       overallTarget: Math.max(80, Number(settingsResult.data.overall_target)),
       defaultSubjectTarget: Number(settingsResult.data.default_subject_target),
       theme: settingsResult.data.theme as "light" | "dark",
-    } : { overallTarget: 80, defaultSubjectTarget: 75, theme: "light" },
+    } : { overallTarget: 80, defaultSubjectTarget: 75, theme: "dark" },
   };
 
   const responseBody = JSON.stringify({ workspace });

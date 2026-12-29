@@ -121,7 +121,7 @@ export function createSampleWorkspace(today = new Date()): WorkspaceData {
     settings: {
       overallTarget: 80,
       defaultSubjectTarget: 75,
-      theme: "light",
+      theme: "dark",
     },
   };
 }
