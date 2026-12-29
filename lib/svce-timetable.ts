@@ -36,7 +36,6 @@ export const SVCE_FALLBACK_OPTIONS: SvceTimetableOptions = {
     { value: "cve", label: "Civil Engineering" },
     { value: "ece", label: "Electronics & Communication Engineering" },
     { value: "eee", label: "Electrical & Electronics Engineering" },
-    { value: "mar", label: "Marine Engineering" },
     { value: "mec", label: "Mechanical Engineering" },
     { value: "it", label: "Information Technology" },
   ],

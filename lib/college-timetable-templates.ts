@@ -14,7 +14,7 @@ type Template = {
 const templates = rawTemplates as unknown as Record<string, Template>;
 
 export function findCollegeTemplate(profile?: StudentAcademicProfile | null): Template | undefined {
-  if (!profile || profile.academicYearCode !== "2026" || profile.sectionCode === "PG") return;
+  if (!profile || profile.academicYearCode !== "2026" || profile.sectionCode === "PG" || profile.departmentCode === "mar") return;
   const year = ["1st", "2nd", "3rd", "4th"][profile.studyYear - 1];
   if (!year) return;
   const key = `${profile.departmentCode}_2026_${year}_year_${profile.semester % 2 ? "odd" : "even"}`;
